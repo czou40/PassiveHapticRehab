@@ -21,6 +21,7 @@
     <color name="setup_primary">#0085C9</color>
     <color name="setup_success">#2E7D32</color>
     <color name="setup_text_secondary">#FF555555</color>
+    <color name="results_background">#FF20A086</color>
     <color name="icActive">#FFFFFFFF</color>
     <color name="icFocused">#DDFFFFFF</color>
     <color name="icPressed">#AAFFFFFF</color>

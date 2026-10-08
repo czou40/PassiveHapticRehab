@@ -53,6 +53,16 @@
             android:label="@string/title_activity_dashboard"
             android:theme="@style/Theme.PHL" />
         <activity
+            android:name=".activities.GameResultsActivity"
+            android:exported="false"
+            android:label="@string/title_activity_game_results"
+            android:screenOrientation="landscape" />
+        <activity
+            android:name=".activities.Game5ProgressActivity"
+            android:exported="false"
+            android:label="@string/title_activity_game5_progress"
+            android:screenOrientation="landscape" />
+        <activity
             android:name=".activities.GameInstructionActivity"
             android:exported="true"
             android:label="@string/title_activity_game_instruction"

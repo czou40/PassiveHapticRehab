@@ -7,8 +7,9 @@ import com.example.phl.activities.MainUnityActivity
 import com.example.phl.data.AppDatabase
 import com.example.phl.data.unity.BaseUnityGameResultDao
 import com.example.phl.data.unity.IUnityGameResult
-import com.example.phl.data.unity.ShoulderExtensionFlexionResult
+import com.example.phl.data.unity.RawScoreRecord
 import com.google.gson.Gson
+import java.util.UUID
 import com.unity3d.player.UnityPlayer
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -111,45 +112,74 @@ class UnityAPI {
 
         @Suppress("UNCHECKED_CAST")
         private suspend fun <T:IUnityGameResult> insertResultToDatabase(context: Context, entity:T) {
-            val db = AppDatabase.getInstance(context)
-            val dao = when (entity) {
-                is ShoulderExtensionFlexionResult -> db.shoulderExtensionFlexionResultDao()
-                else -> null
-            } as BaseUnityGameResultDao<T>
+            val dao = GameResultMapper.daoFor(context, entity) as? BaseUnityGameResultDao<T>
+                ?: throw IllegalStateException("No DAO mapped for entity: $entity")
             dao.insert(entity)
             Log.d("UnityAPI", "Inserted game result to database: $entity")
+        }
+
+        /**
+         * Fallback capture (SCORE-DB §4.5): persist the verbatim Unity JSON so
+         * a session is never dropped because a typed mapping is missing.
+         */
+        private suspend fun saveRawScoreRecord(context: Context, game: String, json: String) {
+            val dto = Gson().fromJson(json, Map::class.java) as? Map<*, *>
+            val record = RawScoreRecord(
+                sessionId = UUID.randomUUID().toString(),
+                game = game,
+                startTime = (dto?.get("startTime") as? Number)?.toLong() ?: -1L,
+                endTime = (dto?.get("endTime") as? Number)?.toLong() ?: -1L,
+                scoreJson = json
+            )
+            AppDatabase.getInstance(context).rawScoreRecordDao().insert(record)
+            Log.w("UnityAPI", "Saved raw score record for unmapped game: $game (id=${record.id})")
         }
 
         @OptIn(DelicateCoroutinesApi::class)
         private fun saveGameResult(context: Context, game: String, json: String, callback: CommandCallback) {
             // Save game result to database
             Log.d("UnityAPI", "Saving game result for game: $game with json: $json")
-            val dataClass = when (game) {
-                "Game1" -> ShoulderExtensionFlexionResult::class
-                else -> null
-            }
-            Log.d("UnityAPI", "Data class: $dataClass")
-            if (dataClass != null) {
-                val result = Gson().fromJson(json, dataClass.java) as IUnityGameResult
-                Log.d("UnityAPI", "Parsed game result: $result")
+            val deserializer = GameResultMapper.deserializerFor(game)
+            Log.d("UnityAPI", "Deserializer for game: $game -> ${if (deserializer != null) "mapped" else "UNMAPPED"}")
+            if (deserializer != null) {
                 // Save result to database
                 GlobalScope.launch(Dispatchers.IO) {
                     try {
+                        val result = deserializer(json)
+                        Log.d("UnityAPI", "Parsed game result: $result")
                         insertResultToDatabase(context, result)
-                        callback.onSuccess("Game result saved successfully", CallBackOperation.LOAD_PROGRESS_VISUALIZATION)
+                        // Game1 has a progress visualization page; other games
+                        // still fall back to the results page (SCORE-DB §4.2
+                        // dashboard work is pending).
+                        when (game) {
+                            "Game1" -> callback.onSuccess("Game result saved successfully", CallBackOperation.LOAD_PROGRESS_VISUALIZATION)
+                            else -> callback.onSuccess(json, CallBackOperation.SHOW_GAME_RESULTS)
+                        }
                     } catch (e: Exception) {
                         Log.e("UnityAPI", "Failed to save game result: ${e.message}")
                         callback.onFailure("Failed to save game result: ${e.message}", CallBackOperation.QUIT)
                     }
                 }
             } else {
-                Log.e("UnityAPI", "Unknown game: $game")
+                // No database mapping for this game: log loudly and capture the
+                // session as a RawScoreRecord so it is never lost (SCORE-DB §4.3/§4.5).
+                Log.e("UnityAPI", "No database mapping for game: $game — saving raw score record. JSON: $json")
+                GlobalScope.launch(Dispatchers.IO) {
+                    try {
+                        saveRawScoreRecord(context, game, json)
+                        callback.onSuccess(json, CallBackOperation.SHOW_GAME_RESULTS)
+                    } catch (e: Exception) {
+                        Log.e("UnityAPI", "Failed to save raw score record: ${e.message}")
+                        callback.onSuccess(json, CallBackOperation.SHOW_GAME_RESULTS)
+                    }
+                }
             }
         }
     }
 
     enum class CallBackOperation {
         LOAD_PROGRESS_VISUALIZATION,
+        SHOW_GAME_RESULTS,
         QUIT,
         NONE
     }

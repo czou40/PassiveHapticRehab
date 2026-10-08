@@ -155,6 +155,13 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                         doQuit()
                     }
 
+                    UnityAPI.CallBackOperation.SHOW_GAME_RESULTS -> {
+                        val intent = Intent(this@MainUnityActivity, GameResultsActivity::class.java)
+                        intent.putExtra(GameResultsActivity.EXTRA_SCORE_JSON, message)
+                        startActivity(intent)
+                        doQuit()
+                    }
+
                     UnityAPI.CallBackOperation.QUIT -> {
                         doQuit()
                     }
@@ -174,6 +181,11 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                         doQuit()
                     }
 
+                    UnityAPI.CallBackOperation.SHOW_GAME_RESULTS -> {
+                        startActivity(Intent(this@MainUnityActivity, GameResultsActivity::class.java))
+                        doQuit()
+                    }
+
                     UnityAPI.CallBackOperation.QUIT -> {
                         doQuit()
                     }
@@ -181,9 +193,6 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                 }
             }
         })
-        runOnUiThread {
-            Toast.makeText(this, "Received command: $command", Toast.LENGTH_SHORT).show()
-        }
     }
 
     @SuppressLint("RtlHardcoded")

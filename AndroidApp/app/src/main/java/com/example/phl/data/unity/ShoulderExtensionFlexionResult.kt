@@ -10,7 +10,7 @@ data class ShoulderExtensionFlexionResult(
     override val startTime: Long, // Assuming start time is in milliseconds
     override val endTime: Long, // Assuming end time is in milliseconds
     @PrimaryKey(autoGenerate = true)
-    override val id: Long = -1,
+    override val id: Long = 0, // 0 = "generate" for INTEGER PRIMARY KEY; Room binds this default
 ) : IUnityGameResult {
 
     init {
