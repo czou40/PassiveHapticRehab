@@ -182,25 +182,18 @@
     <string name="setup_success_sub">You\u2019re all set up. Let\u2019s get started!</string>
     <string name="setup_continue_button">Continue</string>
 
-    <!-- Game results page -->
-    <string name="title_activity_game_results">Game Results</string>
-    <string name="results_title">Game Results</string>
-    <string name="results_overall_score">Overall Score</string>
-    <string name="results_average_taps">Average Taps per Finger</string>
-    <string name="results_unavailable">No results were received.</string>
-    <string name="results_back">Back to Game Select</string>
-    <string name="results_round">Round %1$d</string>
-    <string name="results_taps_count">%1$d taps</string>
-    <string name="results_finger_index">Index</string>
-    <string name="results_finger_middle">Middle</string>
-    <string name="results_finger_ring">Ring</string>
-    <string name="results_finger_pinkie">Pinkie</string>
-    <string name="results_angle_range">%1$.1f° to %2$.1f°</string>
-    <string name="results_game_finger_tapping">Finger Tapping – Speed</string>
-    <string name="progress_game5_title">Finger Tapping – Progress</string>
-    <string name="progress_game5_sessions">Previous Sessions</string>
-    <string name="progress_game5_empty">No previous sessions yet.\nYour results will appear here after each game.</string>
-    <string name="progress_game5_average">Average</string>
-    <string name="progress_game5_session_header">%1$s — avg %2$.1f taps</string>
+    <!-- Game 5 progress (end-of-game) screen -->
     <string name="title_activity_game5_progress">Finger Tapping Progress</string>
+    <string name="progress_game5_this_session">This Session</string>
+    <string name="progress_game5_sessions">Previous Sessions</string>
+    <string name="progress_game5_empty">No sessions yet.\nYour results will appear here after each game.</string>
+    <string name="progress_game5_average">Average</string>
+    <string name="progress_game5_back">Back to Game Select</string>
+    <string name="progress_game5_finger_index">Index</string>
+    <string name="progress_game5_finger_middle">Middle</string>
+    <string name="progress_game5_finger_ring">Ring</string>
+    <string name="progress_game5_finger_pinkie">Pinkie</string>
+    <string name="progress_game5_session_header">%1$s, %2$s</string>
+    <string name="progress_game5_session_stats">avg %1$.1f taps · %2$s</string>
+    <string name="progress_game5_duration">%1$d min %2$d s</string>
 </resources>

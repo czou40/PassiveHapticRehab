@@ -3,8 +3,10 @@ package com.example.phl.activities
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,18 +22,22 @@ import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.formatter.ValueFormatter
+import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 /**
- * Historical results + progress for Game 5 (Finger Tapping – Speed).
- * Shown when the player leaves the Game 5 results page and returns to
- * the Android app.
+ * End-of-game score reporting screen for Game 5 (Finger Tapping – Speed).
+ * Launched directly when the player exits Game 5: the session that just
+ * finished is shown as a large "This Session" block on top, with the
+ * per-finger tap trend chart and all previous sessions below/beside it.
  *
  * Data source: the `game5_finger_tap_result` table (SCORE-DB §4.1), one
  * row per completed session, `tapCounts` = taps per finger round in
@@ -41,6 +47,7 @@ class Game5ProgressActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "Game5ProgressActivity"
+        const val EXTRA_SCORE_JSON = "extra_score_json"
 
         // One chart color per finger, in round order (index, middle, ring, pinkie).
         private val fingerColors = intArrayOf(
@@ -50,9 +57,22 @@ class Game5ProgressActivity : ComponentActivity() {
             Color.parseColor("#FF8A65")
         )
 
-        fun launch(context: Context) {
-            context.startActivity(Intent(context, Game5ProgressActivity::class.java))
+        fun launch(context: Context, scoreJson: String? = null) {
+            context.startActivity(
+                Intent(context, Game5ProgressActivity::class.java).apply {
+                    scoreJson?.let { putExtra(EXTRA_SCORE_JSON, it) }
+                }
+            )
         }
+
+        /** Mirror of Unity's Game5Score wire format (SCORE-DB §6.3). */
+        data class ScorePayload(
+            val game: String = "",
+            val score: Double = 0.0,
+            val startTime: Long = 0L,
+            val endTime: Long = 0L,
+            val fingerTapCount: List<Double> = emptyList()
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,32 +93,115 @@ class Game5ProgressActivity : ComponentActivity() {
                 Log.e(TAG, "Failed to load Game 5 sessions", t)
                 emptyList()
             }
-            withContext(Dispatchers.Main) { render(sessions.asReversed()) } // oldest → newest
+            withContext(Dispatchers.Main) { render(sessions.asReversed()) } // newest → oldest
         }
     }
 
-    private fun render(sessions: List<Game5FingerTapResult>) {
+    private fun parseCurrentSession(): Game5FingerTapResult? {
+        val json = intent.getStringExtra(EXTRA_SCORE_JSON) ?: return null
+        return runCatching {
+            val p = Gson().fromJson(json, ScorePayload::class.java) ?: return null
+            if (p.fingerTapCount.isEmpty()) return null
+            Game5FingerTapResult(
+                id = 0,
+                sessionId = UUID.randomUUID().toString(),
+                startTime = p.startTime,
+                endTime = p.endTime,
+                tapCounts = p.fingerTapCount
+            )
+        }.getOrNull()
+    }
+
+    private fun render(dbSessionsNewestFirst: List<Game5FingerTapResult>) {
+        val thisSessionLayout = findViewById<LinearLayout>(R.id.layout_this_session)
+        val thisSessionStats = findViewById<LinearLayout>(R.id.layout_this_session_stats)
         val chart = findViewById<LineChart>(R.id.chart_game5_progress)
         val emptyView = findViewById<TextView>(R.id.text_progress_empty)
         val sessionsContainer = findViewById<LinearLayout>(R.id.layout_progress_sessions)
 
-        if (sessions.isEmpty()) {
-            emptyView.visibility = android.view.View.VISIBLE
+        // The session that just finished: prefer the fresh intent payload
+        // (works even before/without the DB row), else the newest stored row.
+        val current = parseCurrentSession()
+            ?: dbSessionsNewestFirst.firstOrNull()
+        val storedCurrent = current?.let { c ->
+            dbSessionsNewestFirst.firstOrNull { it.startTime == c.startTime && it.tapCounts == c.tapCounts }
+        }
+
+        val all: List<Game5FingerTapResult> = if (current != null && storedCurrent == null) {
+            (dbSessionsNewestFirst + current).sortedBy { it.startTime }
+        } else {
+            dbSessionsNewestFirst.sortedBy { it.startTime }
+        }
+        val shownCurrent = storedCurrent ?: current
+
+        if (shownCurrent == null) {
+            emptyView.visibility = View.VISIBLE
             return
         }
-        emptyView.visibility = android.view.View.GONE
-        chart.visibility = android.view.View.VISIBLE
+        emptyView.visibility = View.GONE
 
-        buildChart(chart, sessions)
-        buildSessionList(sessionsContainer, sessions)
+        buildThisSession(thisSessionLayout, thisSessionStats, shownCurrent)
+        buildChart(chart, all)
+        buildSessionList(sessionsContainer, all.filterNot { it === shownCurrent })
+    }
+
+    /** Large block on top: average + one big number per finger. */
+    private fun buildThisSession(
+        container: LinearLayout,
+        stats: LinearLayout,
+        session: Game5FingerTapResult
+    ) {
+        container.visibility = View.VISIBLE
+        stats.removeAllViews()
+
+        addStatBlock(stats, getString(R.string.progress_game5_average), String.format("%.1f", session.averageTapCount))
+        session.tapCounts.forEachIndexed { index, taps ->
+            val label = when (index) {
+                0 -> getString(R.string.progress_game5_finger_index)
+                1 -> getString(R.string.progress_game5_finger_middle)
+                2 -> getString(R.string.progress_game5_finger_ring)
+                else -> getString(R.string.progress_game5_finger_pinkie)
+            }
+            addStatBlock(stats, label, taps.toLong().toString())
+        }
+    }
+
+    private fun addStatBlock(container: LinearLayout, label: String, value: String) {
+        val block = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        block.addView(
+            TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.parseColor("#B2DFDB"))
+            }
+        )
+        block.addView(
+            TextView(this).apply {
+                text = value
+                textSize = 36f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            }
+        )
+        container.addView(block)
     }
 
     private fun buildChart(chart: LineChart, sessions: List<Game5FingerTapResult>) {
+        if (sessions.isEmpty()) {
+            chart.visibility = View.GONE
+            return
+        }
+        chart.visibility = View.VISIBLE
+
         val fingerNames = listOf(
-            getString(R.string.results_finger_index),
-            getString(R.string.results_finger_middle),
-            getString(R.string.results_finger_ring),
-            getString(R.string.results_finger_pinkie)
+            getString(R.string.progress_game5_finger_index),
+            getString(R.string.progress_game5_finger_middle),
+            getString(R.string.progress_game5_finger_ring),
+            getString(R.string.progress_game5_finger_pinkie)
         )
 
         // One data set per finger: taps for that finger round over time.
@@ -146,7 +249,7 @@ class Game5ProgressActivity : ComponentActivity() {
         chart.xAxis.setLabelCount(sessions.size, true)
         chart.xAxis.position = XAxis.XAxisPosition.BOTTOM
         chart.xAxis.axisMinimum = 0f
-        chart.xAxis.axisMaximum = (sessions.size - 1).toFloat()
+        chart.xAxis.axisMaximum = (sessions.size - 1).coerceAtLeast(1).toFloat()
         chart.xAxis.textColor = Color.WHITE
         chart.xAxis.setDrawGridLines(false)
         chart.axisRight.isEnabled = false
@@ -157,41 +260,57 @@ class Game5ProgressActivity : ComponentActivity() {
         chart.invalidate()
     }
 
-    private fun buildSessionList(container: LinearLayout, sessions: List<Game5FingerTapResult>) {
+    private fun buildSessionList(container: LinearLayout, previousNewestFirst: List<Game5FingerTapResult>) {
         val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
-        // Newest first in the list.
-        sessions.asReversed().forEach { session ->
-            val date = LocalDate.ofInstant(
-                Instant.ofEpochMilli(session.startTime), ZoneId.systemDefault()
-            ).format(dateFormatter)
+        val timeFormatter = DateTimeFormatter.ofPattern("h:mm a")
+        val fingerNames = listOf(
+            getString(R.string.progress_game5_finger_index),
+            getString(R.string.progress_game5_finger_middle),
+            getString(R.string.progress_game5_finger_ring),
+            getString(R.string.progress_game5_finger_pinkie)
+        )
 
-            val header = TextView(this).apply {
-                text = getString(R.string.progress_game5_session_header, date, session.averageTapCount)
-                textSize = 20f
-                setTextColor(Color.WHITE)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 0)
-            }
-            container.addView(header)
+        previousNewestFirst.forEach { session ->
+            val instant = Instant.ofEpochMilli(session.startTime)
+            val zone = ZoneId.systemDefault()
+            val date = LocalDate.ofInstant(instant, zone).format(dateFormatter)
+            val time = LocalTime.ofInstant(instant, zone).format(timeFormatter)
 
-            val fingerNames = listOf(
-                getString(R.string.results_finger_index),
-                getString(R.string.results_finger_middle),
-                getString(R.string.results_finger_ring),
-                getString(R.string.results_finger_pinkie)
+            val durationMs = (session.endTime - session.startTime).coerceAtLeast(0L)
+            val duration = getString(
+                R.string.progress_game5_duration,
+                (durationMs / 60_000L).toInt(),
+                ((durationMs % 60_000L) / 1_000L).toInt()
             )
-            val detail = session.tapCounts.mapIndexedNotNull { index, taps ->
-                (fingerNames.getOrNull(index) ?: getString(R.string.results_round, index + 1))
-                    .let { "$it: ${taps.toLong()}" }
-            }.joinToString("  ·  ")
+
             container.addView(
                 TextView(this).apply {
-                    text = detail
+                    text = getString(R.string.progress_game5_session_header, date, time)
+                    textSize = 19f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, 0)
+                }
+            )
+            container.addView(
+                TextView(this).apply {
+                    text = getString(R.string.progress_game5_session_stats, session.averageTapCount, duration)
                     textSize = 15f
                     setTextColor(Color.parseColor("#E0F2F1"))
                 }
             )
+            val detail = session.tapCounts.mapIndexedNotNull { index, taps ->
+                (fingerNames.getOrNull(index) ?: "Round ${index + 1}").let { "$it: ${taps.toLong()}" }
+            }.joinToString("  ·  ")
+            if (detail.isNotEmpty()) {
+                container.addView(
+                    TextView(this).apply {
+                        text = detail
+                        textSize = 14f
+                        setTextColor(Color.parseColor("#B2DFDB"))
+                    }
+                )
+            }
         }
     }
-
 }

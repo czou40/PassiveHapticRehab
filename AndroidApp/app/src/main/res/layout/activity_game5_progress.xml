@@ -3,29 +3,44 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/results_background"
-    android:orientation="horizontal"
-    android:padding="24dp">
+    android:orientation="vertical"
+    android:padding="20dp">
 
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="2"
-        android:orientation="vertical">
+        android:id="@+id/layout_this_session"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
 
         <TextView
-            android:id="@+id/text_progress_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/progress_game5_title"
+            android:text="@string/progress_game5_this_session"
             android:textColor="@android:color/white"
-            android:textSize="34sp"
+            android:textSize="26sp"
             android:textStyle="bold" />
 
-        <FrameLayout
+        <LinearLayout
+            android:id="@+id/layout_this_session_stats"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:layout_marginTop="12dp">
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal" />
+
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="14dp"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="2">
 
             <com.github.mikephil.charting.charts.LineChart
                 android:id="@+id/chart_game5_progress"
@@ -38,6 +53,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
+                android:gravity="center"
                 android:text="@string/progress_game5_empty"
                 android:textColor="@android:color/white"
                 android:textSize="26sp"
@@ -45,46 +61,46 @@
 
         </FrameLayout>
 
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:layout_marginStart="32dp"
-        android:orientation="vertical">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/progress_game5_sessions"
-            android:textColor="@android:color/white"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_marginTop="8dp">
+            android:layout_marginStart="32dp"
+            android:orientation="vertical">
 
-            <LinearLayout
-                android:id="@+id/layout_progress_sessions"
-                android:layout_width="match_parent"
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:text="@string/progress_game5_sessions"
+                android:textColor="@android:color/white"
+                android:textSize="22sp"
+                android:textStyle="bold" />
 
-        </ScrollView>
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="6dp">
 
-        <Button
-            android:id="@+id/button_progress_back"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:minWidth="220dp"
-            android:minHeight="60dp"
-            android:text="@string/results_back"
-            android:textSize="20sp" />
+                <LinearLayout
+                    android:id="@+id/layout_progress_sessions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </ScrollView>
+
+            <Button
+                android:id="@+id/button_progress_back"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:minWidth="220dp"
+                android:minHeight="56dp"
+                android:text="@string/progress_game5_back"
+                android:textSize="20sp" />
+
+        </LinearLayout>
 
     </LinearLayout>
 </LinearLayout>

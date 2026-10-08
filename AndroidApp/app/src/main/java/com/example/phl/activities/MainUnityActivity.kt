@@ -156,9 +156,16 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                     }
 
                     UnityAPI.CallBackOperation.SHOW_GAME_RESULTS -> {
-                        val intent = Intent(this@MainUnityActivity, GameResultsActivity::class.java)
-                        intent.putExtra(GameResultsActivity.EXTRA_SCORE_JSON, message)
-                        startActivity(intent)
+                        // Only Game 5 (Finger Tapping) has a results screen today;
+                        // its session was already persisted before this callback.
+                        val game = runCatching {
+                            com.google.gson.Gson().fromJson(message, Map::class.java)["game"]?.toString()
+                        }.getOrNull()
+                        if (game == "Game5") {
+                            Game5ProgressActivity.launch(this@MainUnityActivity, message)
+                        } else {
+                            Log.w("UnityAPI", "SHOW_GAME_RESULTS for unmapped game: $game")
+                        }
                         doQuit()
                     }
 
@@ -182,7 +189,7 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                     }
 
                     UnityAPI.CallBackOperation.SHOW_GAME_RESULTS -> {
-                        startActivity(Intent(this@MainUnityActivity, GameResultsActivity::class.java))
+                        Log.w("UnityAPI", "SHOW_GAME_RESULTS failed, skipping results screen: $error")
                         doQuit()
                     }
 
