@@ -15,9 +15,6 @@ public class Game5Workflow : MonoBehaviour
 
     // maximum distance needed to slow down the caterpillar
     private float MaxDistanceThreshold = 0.3f;
-    private int PreGameCountdown = 5;
-    private int InstructionCountdown = 5;
-    private int InstructionCountdownFirstTime = 8;//todo change back to 8
     private int TimerDuration = 30; //TODO: change to 30
     //private bool MinAngleExceeded = false;
     private bool fingerTouching = false;
@@ -202,6 +199,28 @@ public class Game5Workflow : MonoBehaviour
 
     }
 
+    /// <summary>
+    /// Called when the user presses the Start button on the instruction screen.
+    /// Replaces the old automatic countdown: the game only advances when the
+    /// user is ready. Guarded to instruction stages so a stray or rapid
+    /// double-click can never skip a stage.
+    /// </summary>
+    public void onStartButtonPressed()
+    {
+        if (CurrentStage == GameStage.PRE_GAME ||
+            CurrentStage == GameStage.INDEX_INSTRUCTION ||
+            CurrentStage == GameStage.MIDDLE_INSTRUCTION ||
+            CurrentStage == GameStage.RING_INSTRUCTION ||
+            CurrentStage == GameStage.PINKIE_INSTRUCTION)
+        {
+            moveToNextStage();
+        }
+        else
+        {
+            Debug.Log("Start button pressed while not in an instruction stage (" + CurrentStage + ") - ignoring.");
+        }
+    }
+
     public void moveToNextStage()
     {
         Debug.Log("Prev Stage: " + CurrentStage);
@@ -284,10 +303,9 @@ public class Game5Workflow : MonoBehaviour
                 GameManager.Instance.PauseGame();
                 PoseVisibilityWarner.ResetTriggers();
                 resetScores();
-                GameStepInstructionShower.SetInstructionText("Attempt " + (CurrentAttempt + 1) + " out of " + MaxAttempts + ". Get ready to start the game!");
+                GameStepInstructionShower.SetInstructionText("Attempt " + (CurrentAttempt + 1) + " out of " + MaxAttempts + ". Press Start when you are ready!");
                 GameStepInstructionShower.ShowInstruction();
                 RoundResultShower.Hide();
-                GameStepInstructionShower.StartCountdown(PreGameCountdown);
                 HandMovementControl.HideInstruction();
                 Debug.Log("Pre-game End");
                 break;
@@ -428,14 +446,14 @@ public class Game5Workflow : MonoBehaviour
                 break;
             case GameStage.FINISHED:
                 Debug.Log("FINISHED");
-                RoundResultShower.SetResultText(Score.ToString());
-                RoundResultShower.Show();
+                RoundResultShower.Hide();
                 caterpillar.GetComponent<CaterpillarController>().setActive(false);
                 caterpillar.GetComponent<CaterpillarController>().Reset();
-                //RoundResultShower.Hide();
                 HandMovementControl.HideInstruction();
                 Debug.Log("Game Finished");
-                displayScore();
+                // Send the score to Android and exit the Unity viewer; the
+                // Android app opens its own results page with the score.
+                GameManager.Instance.sendCompoundScoreAndExit(Score);
                 break;
             default:
                 GameStepInstructionShower.HideInstruction();
@@ -454,28 +472,9 @@ public class Game5Workflow : MonoBehaviour
 
     public void onVisibilityEndured()
     {
-        switch (CurrentStage)
-        {
-            case GameStage.INDEX_INSTRUCTION:
-                Debug.Log("RESETTING COUNTDOWN - INDEX");
-                GameStepInstructionShower.StartCountdown(CurrentAttempt == 0 ? InstructionCountdownFirstTime : InstructionCountdown);
-                break;
-            case GameStage.MIDDLE_INSTRUCTION:
-                Debug.Log("RESETTING COUNTDOWN - MIDDLE");
-                GameStepInstructionShower.StartCountdown(CurrentAttempt == 0 ? InstructionCountdownFirstTime : InstructionCountdown);
-                break;
-            case GameStage.RING_INSTRUCTION:
-                Debug.Log("RESETTING COUNTDOWN - RING");
-                GameStepInstructionShower.StartCountdown(CurrentAttempt == 0 ? InstructionCountdownFirstTime : InstructionCountdown);
-                break;
-            case GameStage.PINKIE_INSTRUCTION:
-                Debug.Log("RESETTING COUNTDOWN - PINKIE");
-                GameStepInstructionShower.StartCountdown(CurrentAttempt == 0 ? InstructionCountdownFirstTime : InstructionCountdown);
-                break;
-            default:
-                //do nothing
-                break;
-        }
+        // No-op: instruction screens no longer advance on an automatic
+        // countdown. The user presses the Start button on the instruction
+        // screen when they are ready (see onStartButtonPressed).
     }
 
     public void onCheatActivated()
