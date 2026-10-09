@@ -133,8 +133,13 @@ batch rejection, apiVersion gating, health endpoint.
 
 ## Not in v0 (later)
 
-- Android `WorkManager` sync worker (client side, per SCORE-DB §8)
 - Query/report endpoints + frontend
+
+> The Android client is done (`AndroidApp/app/src/main/java/com/example/phl/sync/`):
+> `ScoreSyncWorker` (WorkManager, 15-min periodic + after-game one-shot, OkHttp)
+> POSTs the batch shape above; credentials are hardcoded per tablet in `SyncConfig.kt`
+> (URL, patientId, obfuscated token — regenerate the token constant with
+> `SyncConfig.obfuscate()`).
 - `raw_score_records`-style raw JSON fallback table (no unmapped games are
   sent by the app yet)
 - Alembic migrations (schema is still young; `SCHEMA` + explicit migration

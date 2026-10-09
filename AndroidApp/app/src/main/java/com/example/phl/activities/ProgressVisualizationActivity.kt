@@ -96,6 +96,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.Instant
+import java.util.UUID
 import kotlin.math.min
 import kotlin.math.round
 import kotlin.random.Random
@@ -679,6 +680,7 @@ class ProgressVisualizationActivity : ComponentActivity() {
             ShoulderExtensionFlexionResult(
                 minAngles = minAngles,
                 maxAngles = maxAngles,
+                sessionId = UUID.randomUUID().toString(),
                 startTime = startTime,
                 endTime = endTime
             )

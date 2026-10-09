@@ -26,4 +26,11 @@ interface ShoulderExtensionFlexionResultDao: BaseUnityGameResultDao<ShoulderExte
 
     @Query("SELECT * FROM shoulder_extension_flexion_result")
     suspend fun getAll(): List<ShoulderExtensionFlexionResult>
+
+    // Score sync (SCORE-DB §6.2)
+    @Query("SELECT * FROM shoulder_extension_flexion_result WHERE synced = 0 ORDER BY endTime")
+    suspend fun unsynced(): List<ShoulderExtensionFlexionResult>
+
+    @Query("UPDATE shoulder_extension_flexion_result SET synced = 1, syncTimestamp = :ts WHERE sessionId = :sessionId")
+    suspend fun markSynced(sessionId: String, ts: Long)
 }

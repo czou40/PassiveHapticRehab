@@ -3,6 +3,7 @@ package com.example.phl.utils
 import android.content.Context
 import com.example.phl.data.AppDatabase
 import com.example.phl.data.unity.BaseUnityGameResultDao
+import com.example.phl.data.unity.Game1ScoreDto
 import com.example.phl.data.unity.Game5FingerTapResult
 import com.example.phl.data.unity.Game5FingerTapResultDao
 import com.example.phl.data.unity.Game5ScoreDto
@@ -28,8 +29,26 @@ object GameResultMapper {
 
     private val deserializers: Map<String, (String) -> IUnityGameResult> = mapOf(
         "Game1" to { json ->
-            gson.fromJson(json, ShoulderExtensionFlexionResult::class.java)
+            val dto = gson.fromJson(json, Game1ScoreDto::class.java)
                 ?: throw IllegalArgumentException("Failed to parse Game1 score JSON")
+            if (dto.minAngles.isNullOrEmpty() || dto.maxAngles.isNullOrEmpty()) {
+                throw IllegalArgumentException("Game1 score JSON is missing minAngles/maxAngles")
+            }
+            if (dto.minAngles.size != dto.maxAngles.size) {
+                throw IllegalArgumentException("Game1 score JSON: minAngles/maxAngles size mismatch")
+            }
+            val startTime = dto.startTime ?: -1L
+            val endTime = dto.endTime ?: -1L
+            if (endTime <= startTime) {
+                throw IllegalArgumentException("Game1 score JSON: endTime must be after startTime")
+            }
+            ShoulderExtensionFlexionResult(
+                minAngles = dto.minAngles,
+                maxAngles = dto.maxAngles,
+                sessionId = UUID.randomUUID().toString(), // device mints sessionId (SCORE-DB §6.2)
+                startTime = startTime,
+                endTime = endTime
+            )
         },
         "Game5" to { json ->
             val dto = gson.fromJson(json, Game5ScoreDto::class.java)

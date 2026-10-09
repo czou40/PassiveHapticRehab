@@ -9,6 +9,7 @@ import com.example.phl.data.unity.RawScoreRecord
 import com.example.phl.data.unity.ShoulderExtensionFlexionResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,19 +17,19 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 /**
- * SCORE-DB §7: app test that opens the DB at v11, migrates to v13, and
+ * SCORE-DB §7: app test that opens the DB at v11, migrates to v14, and
  * asserts row counts are unchanged. The v11 CREATE TABLE scripts are
  * transcribed from the Room schema export (see app/schemas), with
  * `${TABLE_NAME}` substituted.
  *
- * The seed DB carries a `room_master_table` row with the *v13* identity
+ * The seed DB carries a `room_master_table` row with the *v14* identity
  * hash (from the exported schema) so Room's post-migration integrity check
  * succeeds even though the file started life at v11.
  */
 @RunWith(RobolectricTestRunner::class)
 class AppDatabaseMigrationTest {
 
-    private val v13IdentityHash = "68d0d322962b197c3594f6dabd2e4ab0"
+    private val v14IdentityHash = "1d05a04800352ed1632028da3934265b"
 
     private val v11CreateTableScripts = listOf(
         "CREATE TABLE IF NOT EXISTS `tactile_sensation` (`sessionId` TEXT NOT NULL, `score` REAL NOT NULL, `time` TEXT NOT NULL, PRIMARY KEY(`sessionId`))",
@@ -57,7 +58,7 @@ class AppDatabaseMigrationTest {
                 "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)"
             )
             sql.execSQL(
-                "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, '$v13IdentityHash')"
+                "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, '$v14IdentityHash')"
             )
         } finally {
             sql.close()
@@ -65,7 +66,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun `migrations 11 to 13 preserve existing rows and add the new tables`() {
+    fun `migrations 11 to 14 preserve existing rows and add the new tables`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = File(context.filesDir, "migration_test.db")
         file.delete()
@@ -76,15 +77,24 @@ class AppDatabaseMigrationTest {
             // Open through the real Room stack: Room applies the declared
             // migrations and verifies the resulting schema.
             val db = Room.databaseBuilder(context, AppDatabase::class.java, file.absolutePath)
-                .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13)
+                .addMigrations(
+                    AppDatabase.MIGRATION_11_12,
+                    AppDatabase.MIGRATION_12_13,
+                    AppDatabase.MIGRATION_13_14
+                )
                 .allowMainThreadQueries() // unit test only
                 .build()
 
             try {
-                // Existing patient history survived the migration.
+                // Existing patient history survived the migration, and the
+                // pre-v14 Game1 row got a backfilled sessionId (13->14).
                 val shoulders = runBlocking { db.shoulderExtensionFlexionResultDao().getAll() }
                 assertEquals(1, shoulders.size)
                 assertEquals(listOf(10.0, 12.0), shoulders.first().minAngles)
+                val uuid = "\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b"
+                assertTrue(shoulders.first().sessionId.matches(Regex(uuid)))
+                assertFalse(shoulders.first().synced)
+                assertEquals(0L, shoulders.first().syncTimestamp)
 
                 val tactile = db.tactileSensationDao().getAll()
                 assertEquals(1, tactile.size)
@@ -115,7 +125,7 @@ class AppDatabaseMigrationTest {
                 val version = sql.rawQuery("PRAGMA user_version", null).use { c ->
                     c.moveToFirst(); c.getInt(0)
                 }
-                assertEquals(13, version)
+                assertEquals(14, version)
 
                 val tables = sql.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
                     val names = mutableSetOf<String>()
@@ -133,7 +143,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun `fresh v13 database persists game5 and raw results`() = runBlocking {
+    fun `fresh v14 database persists game5 and raw results`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
@@ -144,6 +154,7 @@ class AppDatabaseMigrationTest {
                 ShoulderExtensionFlexionResult(
                     minAngles = listOf(10.0, 12.0),
                     maxAngles = listOf(80.0, 85.0),
+                    sessionId = "sess-game1-1",
                     startTime = 1000,
                     endTime = 2000
                 )
@@ -173,6 +184,15 @@ class AppDatabaseMigrationTest {
             )
 
             assertEquals(1, db.rawScoreRecordDao().unsynced().size)
+
+            // Sync round-trip (SCORE-DB §6.2): unsynced -> markSynced.
+            assertEquals(1, db.shoulderExtensionFlexionResultDao().unsynced().size)
+            assertEquals(1, db.game5FingerTapResultDao().unsynced().size)
+            db.shoulderExtensionFlexionResultDao().markSynced("sess-game1-1", 9999)
+            db.game5FingerTapResultDao().markSynced("sess-game5-1", 9999)
+            assertEquals(0, db.shoulderExtensionFlexionResultDao().unsynced().size)
+            assertEquals(0, db.game5FingerTapResultDao().unsynced().size)
+            assertEquals(9999L, db.game5FingerTapResultDao().getById(game5Id)!!.syncTimestamp)
         } finally {
             db.close()
         }

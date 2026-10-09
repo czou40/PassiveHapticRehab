@@ -26,6 +26,7 @@ import com.example.phl.data.unity.Game5FingerTapResultDao
 import com.example.phl.data.unity.RawScoreRecord
 import com.example.phl.data.unity.RawScoreRecordDao
 import com.example.phl.data.unity.ShoulderExtensionFlexionResult
+import java.util.UUID
 
 @Database(
     entities = [
@@ -39,7 +40,7 @@ import com.example.phl.data.unity.ShoulderExtensionFlexionResult
         Game5FingerTapResult::class,
         RawScoreRecord::class
     ],
-    version = 13
+    version = 14
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -73,6 +74,52 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_13_14 = object : Migration(13, 14) {
+            // Score sync (SCORE-DB §6.2/§8): session identity + sync bookkeeping.
+            // Game1 rows predate sessionIds, so each existing row is backfilled
+            // with a fresh UUID (it will sync to the server on the first run).
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `shoulder_extension_flexion_result` " +
+                        "ADD COLUMN `sessionId` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `shoulder_extension_flexion_result` " +
+                        "ADD COLUMN `synced` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `shoulder_extension_flexion_result` " +
+                        "ADD COLUMN `syncTimestamp` INTEGER NOT NULL DEFAULT 0"
+                )
+                val cursor = db.query(
+                    "SELECT `id` FROM `shoulder_extension_flexion_result` WHERE `sessionId` = ''"
+                )
+                try {
+                    while (cursor.moveToNext()) {
+                        db.execSQL(
+                            "UPDATE `shoulder_extension_flexion_result` " +
+                                "SET `sessionId` = ? WHERE `id` = ?",
+                            arrayOf(UUID.randomUUID().toString(), cursor.getLong(0).toString())
+                        )
+                    }
+                } finally {
+                    cursor.close()
+                }
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_shoulder_extension_flexion_result_sessionId` " +
+                        "ON `shoulder_extension_flexion_result` (`sessionId`)"
+                )
+                db.execSQL(
+                    "ALTER TABLE `game5_finger_tap_result` " +
+                        "ADD COLUMN `synced` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `game5_finger_tap_result` " +
+                        "ADD COLUMN `syncTimestamp` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         internal val MIGRATION_12_13 = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -100,7 +147,7 @@ abstract class AppDatabase : RoomDatabase() {
                     builder.fallbackToDestructiveMigration()
                 } else {
                     builder
-                }.addMigrations(MIGRATION_11_12, MIGRATION_12_13).build()
+                }.addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build()
             }
             return db!!
         }
