@@ -158,13 +158,10 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                     UnityAPI.CallBackOperation.SHOW_GAME_RESULTS -> {
                         // Only Game 5 (Finger Tapping) has a results screen today;
                         // its session was already persisted before this callback.
-                        val game = runCatching {
-                            com.google.gson.Gson().fromJson(message, Map::class.java)["game"]?.toString()
-                        }.getOrNull()
-                        if (game == "Game5") {
+                        if (isGame5Payload(message)) {
                             Game5ProgressActivity.launch(this@MainUnityActivity, message)
                         } else {
-                            Log.w("UnityAPI", "SHOW_GAME_RESULTS for unmapped game: $game")
+                            Log.w("UnityAPI", "SHOW_GAME_RESULTS for unmapped game, skipping results screen")
                         }
                         doQuit()
                     }
@@ -176,7 +173,7 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                 }
             }
 
-            override fun onFailure(error: String, operation: UnityAPI.CallBackOperation) {
+            override fun onFailure(error: String, operation: UnityAPI.CallBackOperation, message: String) {
                 Log.e("UnityAPI", "Command processing failed: $error")
                 when (operation) {
                     UnityAPI.CallBackOperation.LOAD_PROGRESS_VISUALIZATION -> {
@@ -189,7 +186,13 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                     }
 
                     UnityAPI.CallBackOperation.SHOW_GAME_RESULTS -> {
-                        Log.w("UnityAPI", "SHOW_GAME_RESULTS failed, skipping results screen: $error")
+                        // The save failed, but the session was played: still show
+                        // the score so the player never loses the result screen.
+                        if (isGame5Payload(message)) {
+                            Game5ProgressActivity.launch(this@MainUnityActivity, message)
+                        } else {
+                            Log.w("UnityAPI", "SHOW_GAME_RESULTS failed and no Game 5 payload to show: $error")
+                        }
                         doQuit()
                     }
 
@@ -200,6 +203,23 @@ class MainUnityActivity : UnityPlayerGameActivity() {
                 }
             }
         })
+    }
+
+    /**
+     * True when the score payload belongs to Game 5 (Finger Tapping).
+     * Tolerates both wire formats: newer Unity builds send
+     * `"game": "Game5"` while JsonUtility-based builds serialize the enum
+     * as its ordinal (`"game": 5`). As a last resort, `fingerTapCount`
+     * only exists on Game 5 payloads.
+     */
+    private fun isGame5Payload(json: String?): Boolean {
+        val map = runCatching {
+            com.google.gson.Gson().fromJson(json, Map::class.java) as? Map<*, *>
+        }.getOrNull() ?: return false
+        val game = map["game"]
+        if (game?.toString() == "Game5") return true
+        if (game is Number && game.toLong() == 5L) return true
+        return (map["fingerTapCount"] as? List<*>)?.isNotEmpty() == true
     }
 
     @SuppressLint("RtlHardcoded")

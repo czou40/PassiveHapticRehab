@@ -157,7 +157,13 @@ class UnityAPI {
                         }
                     } catch (e: Exception) {
                         Log.e("UnityAPI", "Failed to save game result: ${e.message}")
-                        callback.onFailure("Failed to save game result: ${e.message}", CallBackOperation.QUIT)
+                        // Still show the results screen: the session was played,
+                        // the player should see their score even if the save failed.
+                        callback.onFailure(
+                            "Failed to save game result: ${e.message}",
+                            CallBackOperation.SHOW_GAME_RESULTS,
+                            json
+                        )
                     }
                 }
             } else {
@@ -186,6 +192,6 @@ class UnityAPI {
 
     interface CommandCallback {
         fun onSuccess(message: String, operation: CallBackOperation)
-        fun onFailure(error: String, operation: CallBackOperation)
+        fun onFailure(error: String, operation: CallBackOperation, message: String = "")
     }
 }
