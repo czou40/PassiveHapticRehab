@@ -151,7 +151,10 @@ class UnityAPI {
                         insertResultToDatabase(context, result)
                         // Push the fresh record to the score server promptly
                         // (SCORE-DB §6.2); the periodic job is the safety net.
-                        ScoreSyncScheduler.triggerAfterGame(context)
+                        // Non-fatal: a WorkManager hiccup must never hide the
+                        // player's results.
+                        runCatching { ScoreSyncScheduler.triggerAfterGame(context) }
+                            .onFailure { Log.w("UnityAPI", "Score sync trigger failed (non-fatal)", it) }
                         // Game1 has a progress visualization page; other games
                         // still fall back to the results page (SCORE-DB §4.2
                         // dashboard work is pending).
@@ -161,7 +164,13 @@ class UnityAPI {
                         }
                     } catch (e: Exception) {
                         Log.e("UnityAPI", "Failed to save game result: ${e.message}")
-                        callback.onFailure("Failed to save game result: ${e.message}", CallBackOperation.QUIT)
+                        // Still show the results screen: the session was played,
+                        // the player should see their score even if the save failed.
+                        callback.onFailure(
+                            "Failed to save game result: ${e.message}",
+                            CallBackOperation.SHOW_GAME_RESULTS,
+                            json
+                        )
                     }
                 }
             } else {
@@ -190,6 +199,6 @@ class UnityAPI {
 
     interface CommandCallback {
         fun onSuccess(message: String, operation: CallBackOperation)
-        fun onFailure(error: String, operation: CallBackOperation)
+        fun onFailure(error: String, operation: CallBackOperation, message: String = "")
     }
 }
