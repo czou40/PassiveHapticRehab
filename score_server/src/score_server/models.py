@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from . import SUPPORTED_API_VERSION
+
+# ---------------------------------------------------------------------------
+# Per-game payload models. Field names mirror the Android Room entities
+# (SCORE-DB §6.3: per-game JSON field names are a cross-language contract).
+# The server recomputes score/maximizing/minimizing from the raw metrics so
+# the stored numbers always match the app's definitions.
+# ---------------------------------------------------------------------------
+
+
+class _Payload(BaseModel):
+    # The payload mirrors the full mobile table row; fields we don't validate
+    # (device-local `id`, envelope duplication, future columns) are tolerated
+    # and preserved verbatim in the stored `payload` JSON.
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    start_time: int = Field(gt=0, alias="startTime")
+    end_time: int = Field(gt=0, alias="endTime")
+
+    @model_validator(mode="after")
+    def _check_window(self) -> "_Payload":
+        if self.end_time <= self.start_time:
+            raise ValueError("endTime must be after startTime")
+        return self
+
+
+class Game1Payload(_Payload):
+    min_angles: list[float] = Field(min_length=1, alias="minAngles")
+    max_angles: list[float] = Field(min_length=1, alias="maxAngles")
+
+    @model_validator(mode="after")
+    def _check_rounds(self) -> "Game1Payload":
+        if len(self.min_angles) != len(self.max_angles):
+            raise ValueError("minAngles and maxAngles must have the same length")
+        return self
+
+    @property
+    def num_rounds(self) -> int:
+        return len(self.min_angles)
+
+    @property
+    def avg_min(self) -> float:
+        return sum(self.min_angles) / len(self.min_angles)
+
+    @property
+    def avg_max(self) -> float:
+        return sum(self.max_angles) / len(self.max_angles)
+
+    @property
+    def score(self) -> float:
+        return self.avg_max - self.avg_min
+
+    @property
+    def maximizing_score(self) -> float:
+        return self.avg_max
+
+    @property
+    def minimizing_score(self) -> float:
+        return self.avg_min
+
+
+class Game5Payload(_Payload):
+    tap_counts: list[float] = Field(min_length=1, alias="tapCounts")
+
+    @property
+    def num_rounds(self) -> int:
+        return len(self.tap_counts)
+
+    @property
+    def avg_taps(self) -> float:
+        return sum(self.tap_counts) / len(self.tap_counts)
+
+    @property
+    def score(self) -> float:
+        return self.avg_taps
+
+    @property
+    def maximizing_score(self) -> float:
+        return self.avg_taps
+
+    @property
+    def minimizing_score(self) -> float:
+        return 0.0
+
+
+# Dispatcher mirroring the Android GameResultMapper registry (SCORE-DB §4.3):
+# Unity `Game` enum name -> (table, payload model). Add new games here.
+GAMES: dict[str, tuple[str, type]] = {
+    "Game1": ("game1_results", Game1Payload),
+    "Game5": ("game5_results", Game5Payload),
+}
+
+# The game-specific metric columns stored as JSON, per table.
+_METRIC_COLUMNS = {
+    "game1_results": ("min_angles", "max_angles"),
+    "game5_results": ("tap_counts",),
+}
+
+
+class ScoreRecordIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    game: str
+    session_id: str = Field(min_length=1, alias="sessionId")
+    payload: dict[str, Any]
+
+
+class ScoreBatchIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    api_version: int = Field(alias="apiVersion")
+    patient_id: str = Field(min_length=1, alias="patientId")
+    device_model: str | None = Field(default=None, alias="deviceModel")
+    app_version: str | None = Field(default=None, alias="appVersion")
+    records: list[ScoreRecordIn] = Field(min_length=1, max_length=500)
+
+
+class RecordValidationError(Exception):
+    """A record failed game-specific validation; message is client-safe."""
+
+
+def parse_batch(batch: ScoreBatchIn) -> list[tuple[str, dict]]:
+    """Validate the whole batch (atomic: one bad record rejects the batch)
+    and return (table, row) pairs, ready for Database.upsert_score."""
+    if batch.api_version != SUPPORTED_API_VERSION:
+        raise RecordValidationError(
+            f"unsupported apiVersion {batch.api_version} "
+            f"(server supports {SUPPORTED_API_VERSION})"
+        )
+    rows: list[tuple[str, dict]] = []
+    for i, record in enumerate(batch.records):
+        game = record.game
+        if game not in GAMES:
+            raise RecordValidationError(
+                f"record {i}: unknown game {game!r} (mapped games: {sorted(GAMES)})"
+            )
+        table, model = GAMES[game]
+        try:
+            payload = model.model_validate(record.payload)
+        except ValidationError as e:
+            first = e.errors()[0]
+            loc = ".".join(str(p) for p in first["loc"] if p != "payload")
+            raise RecordValidationError(
+                f"record {i} ({game}): invalid {loc or 'payload'}: {first['msg']}"
+            ) from e
+
+        metric_json = {
+            col: json.dumps(getattr(payload, col)) for col in _METRIC_COLUMNS[table]
+        }
+        row: dict = {
+                "patient_id": batch.patient_id,
+                "session_id": record.session_id,
+                "start_time": payload.start_time,
+                "end_time": payload.end_time,
+                "score": payload.score,
+                "max_score": payload.maximizing_score,
+                "min_score": payload.minimizing_score,
+                **metric_json,
+                "num_rounds": payload.num_rounds,
+                "payload": json.dumps(record.payload),
+                "received_at": _now_ms(),
+        }
+        rows.append((table, row))
+    return rows
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
