@@ -68,6 +68,9 @@ public class GameStepInstructionShower : MonoBehaviour
         CountdownCircle = Countdown.transform.Find("CountdownCircle").gameObject;
         CountdownText = Countdown.transform.Find("CountdownText").GetComponent<TextMeshProUGUI>();
         ContentHolder = Instruction.transform.Find("ContentHolder").gameObject;
+        // Start with the text baked into the scene (the first "page") so
+        // it stays visible until SetInstructionText replaces it.
+        instructionTextString = InstructionText.text;
         if (CountdownCircle != null)
         {
             RectTransform countdownRect = CountdownCircle.GetComponent<RectTransform>();
@@ -99,6 +102,29 @@ public class GameStepInstructionShower : MonoBehaviour
     public void SetInstructionText(string text)
     {
         this.instructionTextString = text;
+    }
+
+    /// <summary>
+    /// Changes the label on the button under the instruction text (e.g.
+    /// "Next" while paging through instructions, "Start" when the press
+    /// will actually begin the game round).
+    /// </summary>
+    public void SetStartButtonText(string text)
+    {
+        if (Instruction == null)
+        {
+            Debug.LogWarning("Instruction object not set; cannot update Start button text.");
+            return;
+        }
+        Transform buttonText = Instruction.transform.Find("StartButton/ButtonText");
+        if (buttonText != null)
+        {
+            buttonText.GetComponent<TextMeshProUGUI>().text = text;
+        }
+        else
+        {
+            Debug.LogWarning("StartButton/ButtonText not found under the Instruction object.");
+        }
     }
 
     public void StartCountdown(int countdownTime = -1)

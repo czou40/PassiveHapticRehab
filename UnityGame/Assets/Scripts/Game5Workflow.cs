@@ -50,6 +50,8 @@ public class Game5Workflow : MonoBehaviour
     {
         PRE_GAME,
 
+        HAND_POSITION_INSTRUCTION,
+
         INDEX_INSTRUCTION,
 
         INDEX_GAME,
@@ -208,6 +210,7 @@ public class Game5Workflow : MonoBehaviour
     public void onStartButtonPressed()
     {
         if (CurrentStage == GameStage.PRE_GAME ||
+            CurrentStage == GameStage.HAND_POSITION_INSTRUCTION ||
             CurrentStage == GameStage.INDEX_INSTRUCTION ||
             CurrentStage == GameStage.MIDDLE_INSTRUCTION ||
             CurrentStage == GameStage.RING_INSTRUCTION ||
@@ -227,6 +230,9 @@ public class Game5Workflow : MonoBehaviour
         switch (CurrentStage)
         {
             case GameStage.PRE_GAME:
+                CurrentStage = GameStage.HAND_POSITION_INSTRUCTION;
+                break;
+            case GameStage.HAND_POSITION_INSTRUCTION:
                 CurrentStage = GameStage.INDEX_INSTRUCTION;
                 break;
             case GameStage.INDEX_INSTRUCTION:
@@ -303,11 +309,25 @@ public class Game5Workflow : MonoBehaviour
                 GameManager.Instance.PauseGame();
                 PoseVisibilityWarner.ResetTriggers();
                 resetScores();
-                GameStepInstructionShower.SetInstructionText("Attempt " + (CurrentAttempt + 1) + " out of " + MaxAttempts + ". Press Start when you are ready!");
+                // No SetInstructionText here: the first page shows the
+                // scene's baked-in story text ("there is a long
+                // caterpillar...") until the user clicks Next.
                 GameStepInstructionShower.ShowInstruction();
                 RoundResultShower.Hide();
                 HandMovementControl.HideInstruction();
+                GameStepInstructionShower.SetStartButtonText("Next");
                 Debug.Log("Pre-game End");
+                break;
+            case GameStage.HAND_POSITION_INSTRUCTION:
+                Debug.Log("HAND_POSITION_INSTRUCTION");
+                GameManager.Instance.PauseGame();
+                PoseVisibilityWarner.ResetTriggers();
+                GameStepInstructionShower.SetInstructionText("Hold your hand up so that your palm is facing the screen. Press Next when you are ready.");
+                GameStepInstructionShower.ShowInstruction();
+                RoundResultShower.Hide();
+                GameStepInstructionShower.HideDisplayedContent();
+                HandMovementControl.HideInstruction();
+                GameStepInstructionShower.SetStartButtonText("Next");
                 break;
             case GameStage.INDEX_INSTRUCTION:
                 Debug.Log("INDEX_INSTRUCTION");
@@ -317,6 +337,7 @@ public class Game5Workflow : MonoBehaviour
                 GameStepInstructionShower.ShowInstruction();
                 // GameStepInstructionShower.StartCountdown(InstructionCountdown);
                 GameStepInstructionShower.SetDisplayedContent(0);
+                GameStepInstructionShower.SetStartButtonText("Start");
                 break;
             case GameStage.INDEX_GAME:
                 Debug.Log("INDEX_GAME");
@@ -351,6 +372,7 @@ public class Game5Workflow : MonoBehaviour
                 RoundResultShower.Hide();
                 GameStepInstructionShower.SetDisplayedContent(1);
                 HandMovementControl.HideInstruction();
+                GameStepInstructionShower.SetStartButtonText("Start");
                 break;
             case GameStage.MIDDLE_GAME:
                 Debug.Log("MIDDLE_GAME");
@@ -385,6 +407,7 @@ public class Game5Workflow : MonoBehaviour
                 RoundResultShower.Hide();
                 GameStepInstructionShower.SetDisplayedContent(2);
                 HandMovementControl.HideInstruction();
+                GameStepInstructionShower.SetStartButtonText("Start");
                 break;
             case GameStage.RING_GAME:
                 Debug.Log("RING_GAME");
@@ -419,6 +442,7 @@ public class Game5Workflow : MonoBehaviour
                 RoundResultShower.Hide();
                 GameStepInstructionShower.SetDisplayedContent(3);
                 HandMovementControl.HideInstruction();
+                GameStepInstructionShower.SetStartButtonText("Start");
                 break;
             case GameStage.PINKIE_GAME:
                 Debug.Log("PINKIE_GAME");
