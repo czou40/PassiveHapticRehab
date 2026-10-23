@@ -184,6 +184,13 @@
 
     <!-- Game 5 progress (end-of-game) screen -->
     <string name="title_activity_game5_progress">Finger Tapping Progress</string>
+    <string name="progress_game5_congrats">Great job!</string>
+    <string name="progress_game5_simple_subtitle">Gradual improvement over time is the name of the game</string>
+    <string name="progress_game5_simple_chart_title">Average taps per finger over time</string>
+    <string name="progress_game5_view_simple">Simple</string>
+    <string name="progress_game5_view_advanced">Advanced</string>
+    <string name="progress_game5_trend">Trend</string>
+    <string name="progress_game5_congrats_avatar_desc">Encouraging doctor avatar</string>
     <string name="progress_game5_this_session">This Session</string>
     <string name="progress_game5_sessions">Previous Sessions</string>
     <string name="progress_game5_empty">No sessions yet.\nYour results will appear here after each game.</string>

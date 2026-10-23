@@ -2,6 +2,7 @@ package com.example.phl.activities
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -21,6 +22,7 @@ import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
+import com.github.mikephil.charting.interfaces.datasets.ILineDataSet
 import com.github.mikephil.charting.formatter.ValueFormatter
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -75,13 +77,48 @@ class Game5ProgressActivity : ComponentActivity() {
         )
     }
 
+    // Last rendered data, kept so the active view's chart can be rebuilt
+    // when the user toggles views (charts must not be laid out while hidden).
+    private var allSessions: List<Game5FingerTapResult> = emptyList()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_game5_progress)
 
         findViewById<Button>(R.id.button_progress_back).setOnClickListener { finish() }
+        findViewById<Button>(R.id.button_simple_back).setOnClickListener { finish() }
+        findViewById<Button>(R.id.button_view_simple).setOnClickListener { setView(simple = true) }
+        findViewById<Button>(R.id.button_view_advanced).setOnClickListener { setView(simple = false) }
+        setView(simple = true) // Simple is the default view
         loadProgress()
+    }
+
+    /**
+     * Switches between the Simple view (avatar + message + single
+     * average-over-time chart with trendline) and the Advanced view
+     * (per-finger breakdown chart + full session list).
+     */
+    private fun setView(simple: Boolean) {
+        findViewById<View>(R.id.layout_view_simple).visibility = if (simple) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.layout_view_advanced).visibility = if (simple) View.GONE else View.VISIBLE
+        styleToggleButton(R.id.button_view_simple, simple)
+        styleToggleButton(R.id.button_view_advanced, !simple)
+
+        // Rebuild the newly visible chart so it measures with real dimensions.
+        if (allSessions.isNotEmpty()) {
+            if (simple) {
+                buildSimpleChart(findViewById(R.id.chart_game5_simple), allSessions)
+            } else {
+                buildChart(findViewById(R.id.chart_game5_progress), allSessions)
+            }
+        }
+    }
+
+    private fun styleToggleButton(buttonId: Int, active: Boolean) {
+        findViewById<Button>(buttonId).backgroundTintList = ColorStateList.valueOf(
+            Color.parseColor(if (active) "#00897B" else "#42FFFFFF")
+        )
     }
 
     private fun loadProgress() {
@@ -133,16 +170,97 @@ class Game5ProgressActivity : ComponentActivity() {
             dbSessionsNewestFirst.sortedBy { it.startTime }
         }
         val shownCurrent = storedCurrent ?: current
+        val simpleEmptyView = findViewById<TextView>(R.id.text_simple_empty)
 
         if (shownCurrent == null) {
             emptyView.visibility = View.VISIBLE
+            simpleEmptyView.visibility = View.VISIBLE
             return
         }
         emptyView.visibility = View.GONE
+        simpleEmptyView.visibility = View.GONE
 
+        allSessions = all
         buildThisSession(thisSessionLayout, thisSessionStats, shownCurrent)
         buildChart(chart, all)
         buildSessionList(sessionsContainer, all.filterNot { it === shownCurrent })
+        if (findViewById<View>(R.id.layout_view_simple).visibility == View.VISIBLE) {
+            buildSimpleChart(findViewById(R.id.chart_game5_simple), all)
+        }
+    }
+
+    /**
+     * Simple-view chart: one line for the average taps per finger across
+     * all sessions (oldest → newest), plus a dashed linear-regression
+     * trendline to headline the direction of progress.
+     */
+    private fun buildSimpleChart(chart: LineChart, sessions: List<Game5FingerTapResult>) {
+        if (sessions.isEmpty()) {
+            chart.visibility = View.GONE
+            return
+        }
+        chart.visibility = View.VISIBLE
+
+        val averageEntries = sessions.mapIndexed { index, session ->
+            Entry(index.toFloat(), session.averageTapCount.toFloat())
+        }
+        val averageSet = LineDataSet(averageEntries, getString(R.string.progress_game5_average)).apply {
+            color = Color.WHITE
+            lineWidth = 5f
+            setCircleColor(Color.WHITE)
+            circleRadius = 4f
+            valueTextColor = Color.WHITE
+            valueTextSize = 12f
+        }
+
+        val dataSets = mutableListOf<ILineDataSet>(averageSet)
+
+        // Least-squares trendline over the average series (needs ≥ 2 points).
+        if (sessions.size >= 2) {
+            val n = sessions.size
+            val xs = (0 until n).map { it.toDouble() }
+            val ys = sessions.map { it.averageTapCount.toDouble() }
+            val meanX = xs.average()
+            val meanY = ys.average()
+            val denom = xs.sumOf { (it - meanX) * (it - meanX) }
+            val slope = if (denom > 0.0) xs.zip(ys).sumOf { (x, y) -> (x - meanX) * (y - meanY) } / denom else 0.0
+            val intercept = meanY - slope * meanX
+            dataSets += LineDataSet(
+                listOf(Entry(0f, intercept.toFloat()), Entry((n - 1).toFloat(), (intercept + slope * (n - 1)).toFloat())),
+                getString(R.string.progress_game5_trend)
+            ).apply {
+                color = Color.parseColor("#80DEEA")
+                lineWidth = 2.5f
+                enableDashedLine(7f, 12f, 0f) // (lineSpace, lineLength, linePhase)
+                setDrawValues(false)
+                setDrawCircles(false)
+            }
+        }
+
+        chart.data = LineData(dataSets)
+
+        val dateFormatter = DateTimeFormatter.ofPattern("MMM d")
+        chart.xAxis.valueFormatter = object : ValueFormatter() {
+            override fun getFormattedValue(value: Float): String {
+                val session = sessions.getOrNull(value.toInt()) ?: return ""
+                val date = LocalDate.ofInstant(
+                    Instant.ofEpochMilli(session.startTime), ZoneId.systemDefault()
+                )
+                return date.format(dateFormatter)
+            }
+        }
+        chart.xAxis.setLabelCount(sessions.size, true)
+        chart.xAxis.position = XAxis.XAxisPosition.BOTTOM
+        chart.xAxis.axisMinimum = 0f
+        chart.xAxis.axisMaximum = (sessions.size - 1).coerceAtLeast(1).toFloat()
+        chart.xAxis.textColor = Color.WHITE
+        chart.xAxis.setDrawGridLines(false)
+        chart.axisRight.isEnabled = false
+        chart.axisLeft.textColor = Color.WHITE
+        chart.description.isEnabled = false
+        chart.legend.textColor = Color.WHITE
+        chart.legend.setFormSize(12f)
+        chart.invalidate()
     }
 
     /** Large block on top: average + one big number per finger. */
