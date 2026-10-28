@@ -9,8 +9,10 @@ import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.camera.view.PreviewView
 import androidx.compose.ui.platform.ComposeView
@@ -25,6 +27,7 @@ import com.example.phl.utils.UnityAPI.Scene
 import com.example.phl.views.HandLandmarkerOverlayView
 import com.example.phl.views.HolisticOverlayView
 import com.example.phl.views.PoseLandmarkerOverlayView
+import com.example.phl.R
 
 class MainUnityActivity : UnityPlayerGameActivity() {
 
@@ -33,6 +36,7 @@ class MainUnityActivity : UnityPlayerGameActivity() {
     private var isBound: Boolean = false
     private var previewView: PreviewView? = null
     private var overlayView: HolisticOverlayView? = null
+    private var handOverlayView: ImageView? = null
 
     private val cameraImageHeight = 480
     private val cameraImageWidth = 640
@@ -235,8 +239,53 @@ class MainUnityActivity : UnityPlayerGameActivity() {
             layoutParams = FrameLayout.LayoutParams(cameraImageWidth, cameraImageHeight, Gravity.BOTTOM or Gravity.RIGHT)
         }
 
+        // Hand-shape overlay shown on top of the camera preview while the
+        // Game 5 "palm facing the screen" instruction is on screen.
+        handOverlayView = ImageView(unityPlayer.context).apply {
+            val w = (cameraImageWidth * 0.01f).toInt()
+            val h = (cameraImageHeight * 0.01f).toInt()
+            layoutParams = FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.RIGHT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(R.drawable.hand_outstretched)
+            alpha = 0.7f
+            visibility = View.GONE
+        }
+
         layout.addView(previewView)
         layout.addView(overlayView)
+        layout.addView(handOverlayView)
+
+        // The Unity RawImage camera preview lives in the same bottom-right
+        // corner; this view stack draws over it, so the hand guidance must
+        // be rendered here to be visible on device.
+    }
+
+    /**
+     * Called from Unity (Game5Workflow) when the hand-position instruction
+     * starts/ends. Shows the hand overlay in the upper-right third of the
+     * camera preview, or hides it. The preview itself is never resized.
+     */
+    fun setHandGuidance(enabled: Boolean) {
+        val hand = handOverlayView ?: return
+
+        runOnUiThread {
+            // Center of the upper-right third of the preview (from its
+            // top-left); the hand box is 45% of the preview size.
+            val w = cameraImageWidth
+            val h = cameraImageHeight
+            val hw = (w * 0.45f).toInt()
+            val hh = (h * 0.45f).toInt()
+            val cx = (w * (2f / 3f)).toInt()
+            val cy = (h / 3f).toInt()
+            (hand.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.width = hw
+                lp.height = hh
+                lp.rightMargin = (w - cx - hw / 2).coerceAtLeast(0)
+                lp.bottomMargin = (h - cy - hh / 2).coerceAtLeast(0)
+                hand.layoutParams = lp
+            }
+            hand.visibility = if (enabled) View.VISIBLE else View.GONE
+        }
     }
 
     private fun addComposeViewToUnityFrame() {

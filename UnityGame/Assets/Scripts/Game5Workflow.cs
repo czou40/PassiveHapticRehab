@@ -106,10 +106,10 @@ public class Game5Workflow : MonoBehaviour
         {
             Debug.LogError("CaterpillarController not found on caterpillar GameObject!");
         }
-        Debug.Log("In update caterpillar");
+        //Debug.Log("In update caterpillar");
         if (CurrentStage == GameStage.INDEX_GAME || CurrentStage == GameStage.MIDDLE_GAME || CurrentStage == GameStage.RING_GAME || CurrentStage == GameStage.PINKIE_GAME)
         {
-            Debug.Log("Caterpillar updated");
+            //Debug.Log("Caterpillar updated");
             caterpillar.GetComponent<CaterpillarController>().moveCaterpillar();
         }
     }
@@ -138,7 +138,7 @@ public class Game5Workflow : MonoBehaviour
             tappingBuffer = bufferTime;
             //condition reached, increment score
             FingerTapCount += 1;
-            Debug.Log("Tap count: " + FingerTapCount);
+            //Debug.Log("Tap count: " + FingerTapCount);
             
             //reset the exceed flags
             
@@ -300,8 +300,40 @@ public class Game5Workflow : MonoBehaviour
         initializeCurrentStage();
     }
 
+    /// <summary>
+    /// On device the visible camera box is the Android app's own
+    /// PreviewView, which draws over the Unity canvas, so the hand
+    /// overlay for the "palm facing the screen" instruction is rendered
+    /// by the Android activity. This just tells it when to show/hide it.
+    /// </summary>
+    void PushHandGuidanceToAndroid(bool enabled)
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+            {
+                if (activity != null)
+                {
+                    activity.Call("setHandGuidance", enabled);
+                }
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"Game5Workflow: could not push hand guidance to the Android view: {e.Message}");
+        }
+#endif
+    }
+
     public void initializeCurrentStage()
     {
+        // The hand overlay on the camera preview only appears on the
+        // "hold your palm facing the screen" page (rendered on the
+        // Android side).
+        PushHandGuidanceToAndroid(CurrentStage == GameStage.HAND_POSITION_INSTRUCTION);
+
         switch (CurrentStage)
         {
             case GameStage.PRE_GAME:
