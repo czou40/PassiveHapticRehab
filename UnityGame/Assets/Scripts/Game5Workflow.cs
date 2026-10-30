@@ -89,8 +89,10 @@ public class Game5Workflow : MonoBehaviour
         Score.MarkStartTime();
         DataReceiver = GameManager.Instance.DataReceiver;
         GameStepInstructionShower = GetComponent<GameStepInstructionShower>();
-        // game 5 requires hand in position
+        // game 5 only tracks the hand, so pause on the hand going out of frame
+        // instead of the upper body
         PoseVisibilityWarner = GetComponent<PoseVisibilityWarner>();
+        PoseVisibilityWarner.visibilitySource = PoseVisibilityWarner.VisibilitySource.LeftHand;
         RoundResultShower = GetComponent<RoundResultShower>();
         HandMovementControl = GetComponent<HandMovementControl>();
         Timer = GetComponent<Timer>();
@@ -149,7 +151,7 @@ public class Game5Workflow : MonoBehaviour
 
     void checkScore()
     {
-        if (DataReceiver.isUpperBodyVisible)
+        if (DataReceiver.isLeftHandVisible)
         {
             if (CurrentStage == GameStage.INDEX_GAME)
             {
@@ -329,6 +331,14 @@ public class Game5Workflow : MonoBehaviour
 
     public void initializeCurrentStage()
     {
+        // The paused-warning only shows while a round is actually being
+        // played, not on instruction or round-result screens.
+        PoseVisibilityWarner.isGameInPlay =
+            CurrentStage == GameStage.INDEX_GAME ||
+            CurrentStage == GameStage.MIDDLE_GAME ||
+            CurrentStage == GameStage.RING_GAME ||
+            CurrentStage == GameStage.PINKIE_GAME;
+
         // The hand overlay on the camera preview only appears on the
         // "hold your palm facing the screen" page (rendered on the
         // Android side).

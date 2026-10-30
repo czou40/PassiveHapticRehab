@@ -12,7 +12,22 @@ public class PoseVisibilityWarner : MonoBehaviour
 
     public string WarningMessage = "Please adjust your position so that your entire upper body is visible.";
 
+    // What this warner uses to decide whether to pause/resume the game.
+    // Hand-tracked games (e.g. finger tapping) should set this to LeftHand.
+    public enum VisibilitySource
+    {
+        UpperBody,
+        LeftHand
+    }
+
+    public VisibilitySource visibilitySource = VisibilitySource.UpperBody;
+
     public bool isInGameScene = true;
+
+    // When false (e.g. on instruction or round-result screens) the warner
+    // stays silent: no warning and no pause/resume. Games that only want the
+    // paused warning during active play should toggle this per stage.
+    public bool isGameInPlay = true;
 
     // public bool shouldShowWhenPaused = true;
 
@@ -45,9 +60,15 @@ public class PoseVisibilityWarner : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        if (dataReceiver.isUpperBodyVisible)
+        if (!isGameInPlay)
         {
-            float visibleTime = dataReceiver.secondsSinceUpperBodyVisible;
+            HideWarning();
+            return;
+        }
+
+        if (IsTrackedVisible())
+        {
+            float visibleTime = SecondsSinceTrackedVisible();
             if (isInGameScene && visibleTime > countDownTimeBeforeGameResume || !isInGameScene && visibleTime > countDownTimeBeforeGameStart)
             {
                 // Time.timeScale = 1;
@@ -101,6 +122,20 @@ public class PoseVisibilityWarner : MonoBehaviour
             canVisibilityCountDownEndEventTrigger = true;
             canVisibilityLostEventTrigger = false;
         }
+    }
+
+    private bool IsTrackedVisible()
+    {
+        return visibilitySource == VisibilitySource.LeftHand
+            ? dataReceiver.isLeftHandVisible
+            : dataReceiver.isUpperBodyVisible;
+    }
+
+    private float SecondsSinceTrackedVisible()
+    {
+        return visibilitySource == VisibilitySource.LeftHand
+            ? dataReceiver.secondsSinceLeftHandVisible
+            : dataReceiver.secondsSinceUpperBodyVisible;
     }
 
     private void HideWarning()

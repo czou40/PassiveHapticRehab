@@ -82,6 +82,41 @@ public class DataReceiver : MonoBehaviour
         }
     }
 
+    public bool isLeftHandVisible
+    {
+        get
+        {
+            if (LeftHandDataTimeStamp < System.DateTimeOffset.Now.ToUnixTimeMilliseconds() - 200) // Stale data
+            {
+                return false;
+            }
+            // all hand landmarks' visibility should be above the threshold
+            for (int i = 0; i < HAND_LANDMARK_COUNT; i++)
+            {
+                if (LeftHandVisibility[i] < visibilityThreshold)
+                {
+                    Debug.Log("Not all left hand landmarks are visible");
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private long lastTimeLeftHandNotVisible = 0;
+
+    public float secondsSinceLeftHandVisible
+    {
+        get
+        {
+            if (!isLeftHandVisible)
+            {
+                return 0f;
+            }
+            return (System.DateTimeOffset.Now.ToUnixTimeMilliseconds() - lastTimeLeftHandNotVisible) / 1000.0f;
+        }
+    }
+
     public float handScale = 10f;
 
     public float bodyScale = 1f;
@@ -294,6 +329,10 @@ public class DataReceiver : MonoBehaviour
         if (!isUpperBodyVisible)
         {
             lastTimeUpperBodyNotVisible = timeStamp;
+        }
+        if (!isLeftHandVisible)
+        {
+            lastTimeLeftHandNotVisible = timeStamp;
         }
     }
 
