@@ -78,59 +78,61 @@ fun ShoulderExtensionFlexionOverlay() {
                     )
                     Spacer(modifier = Modifier.width(24.dp))
                     Text(
-                        text = "Shoulder Extension & Flexion Test",
+                        text = "Finger Tapping - Speed",
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                     )
                 }
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceAround
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Left Column
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.shoulder_up),
-                            contentDescription = "Push Shoulder Up (Flexion)",
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxWidth(),
-                            contentScale = ContentScale.FillHeight
-                        )
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.finger_tap_index),
+                                contentDescription = "Index finger tap",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f),
+                                contentScale = ContentScale.Fit,
+                            )
+                            Image(
+                                painter = painterResource(R.drawable.finger_tap_middle),
+                                contentDescription = "Middle finger tap",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f),
+                                contentScale = ContentScale.Fit,
+                            )
+                            Image(
+                                painter = painterResource(R.drawable.finger_tap_ring),
+                                contentDescription = "Ring finger tap",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f),
+                                contentScale = ContentScale.Fit,
+                            )
+                            Image(
+                                painter = painterResource(R.drawable.finger_tap_pinky),
+                                contentDescription = "Pinky finger tap",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Push Shoulder Up\n(Flexion)",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    // Right Column
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.shoulder_back),
-                            contentDescription = "Push Shoulder Back (Extension)",
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentScale = ContentScale.FillHeight,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = "Push Shoulder Back\n(Extension)",
+                            text = "Quickly tap each finger for each round",
                             color = Color.White,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
@@ -157,7 +159,7 @@ fun ShoulderExtensionFlexionOverlay() {
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "The Shoulder Flexion and Extension test evaluates your shoulder's range of motion. It helps us detect early signs of potential joint issues.",
+                    text = "This Finger Tapping test focuses on the tapping speed and rhythm of each finger. It helps us evaluate your capacity to execute rapid, alternating movements using fingers.",
                     color = Color.White,
                     fontSize = 24.sp,
                     modifier = Modifier.padding(horizontal = 16.dp)
