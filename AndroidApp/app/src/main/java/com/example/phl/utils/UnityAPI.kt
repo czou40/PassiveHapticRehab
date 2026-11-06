@@ -8,6 +8,7 @@ import com.example.phl.data.AppDatabase
 import com.example.phl.data.unity.BaseUnityGameResultDao
 import com.example.phl.data.unity.IUnityGameResult
 import com.example.phl.data.unity.RawScoreRecord
+import com.example.phl.sync.ScoreSyncScheduler
 import com.google.gson.Gson
 import java.util.UUID
 import com.unity3d.player.UnityPlayer
@@ -148,6 +149,12 @@ class UnityAPI {
                         val result = deserializer(json)
                         Log.d("UnityAPI", "Parsed game result: $result")
                         insertResultToDatabase(context, result)
+                        // Push the fresh record to the score server promptly
+                        // (SCORE-DB §6.2); the periodic job is the safety net.
+                        // Non-fatal: a WorkManager hiccup must never hide the
+                        // player's results.
+                        runCatching { ScoreSyncScheduler.triggerAfterGame(context) }
+                            .onFailure { Log.w("UnityAPI", "Score sync trigger failed (non-fatal)", it) }
                         // Game1 has a progress visualization page; other games
                         // still fall back to the results page (SCORE-DB §4.2
                         // dashboard work is pending).

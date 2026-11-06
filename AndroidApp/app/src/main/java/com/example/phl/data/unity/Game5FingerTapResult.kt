@@ -20,11 +20,13 @@ import androidx.room.PrimaryKey
 )
 data class Game5FingerTapResult(
     val tapCounts: List<Double>,
-    val sessionId: String, // UUID, minted on the device at session end (SCORE-DB §6.2)
+    override val sessionId: String, // UUID, minted on the device at session end (SCORE-DB §6.2)
     override val startTime: Long, // epoch millis, UTC
     override val endTime: Long, // epoch millis, UTC
     @PrimaryKey(autoGenerate = true)
     override val id: Long = 0, // 0 = "generate" for INTEGER PRIMARY KEY; Room binds this default
+    val synced: Boolean = false,      // true once POSTed to the score server (SCORE-DB §6.2)
+    val syncTimestamp: Long = 0,      // epoch millis of the successful sync
 ) : IUnityGameResult {
 
     val numRounds: Int
