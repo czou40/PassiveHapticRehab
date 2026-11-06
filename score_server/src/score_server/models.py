@@ -98,6 +98,13 @@ GAMES: dict[str, tuple[str, type]] = {
     "Game5": ("game5_results", Game5Payload),
 }
 
+# Game5 per-finger mapping: `tapCounts[i]` is the tap count of the i-th
+# finger round. The round order is Unity Game5Workflow's stage sequence
+# (INDEX -> MIDDLE -> RING -> PINKIE), mirrored by Android's
+# Game5ProgressActivity. Fingers with no round in a session simply have no
+# value at that index (tapCounts may be shorter than this list).
+FINGER_NAMES: tuple[str, ...] = ("index", "middle", "ring", "pinkie")
+
 # The game-specific metric columns stored as JSON, per table.
 _METRIC_COLUMNS = {
     "game1_results": ("min_angles", "max_angles"),

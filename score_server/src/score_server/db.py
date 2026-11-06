@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS game1_results (
     UNIQUE (patient_id, session_id)
 );
 
+CREATE TABLE IF NOT EXISTS read_tokens (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL UNIQUE,   -- sha256 hex of the bearer token
+    created_at INTEGER NOT NULL,       -- epoch millis, UTC
+    disabled   INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS game5_results (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id   TEXT NOT NULL,
@@ -55,6 +63,11 @@ CREATE TABLE IF NOT EXISTS game5_results (
 """
 
 _TOKEN_PREFIX = "phr_"
+
+# Tables holding one row per finished session. The read API only ever
+# touches these; the table name is whitelisted here (never interpolated
+# from a query parameter directly).
+_SCORE_TABLES = frozenset({"game1_results", "game5_results"})
 
 
 def _now_ms() -> int:
@@ -117,6 +130,52 @@ class Database:
                 (hash_token(token),),
             ).fetchone()
 
+    # ---- read tokens (web UI) -------------------------------------------
+
+    def create_read_token(self, name: str = "") -> str:
+        """Create a token for the read-only web UI. Like patient tokens it is
+        returned once only; only its sha256 hash is stored."""
+        token = mint_token()
+        with closing(self.connect()) as conn:
+            conn.execute(
+                "INSERT INTO read_tokens (name, token_hash, created_at) "
+                "VALUES (?, ?, ?)",
+                (name, hash_token(token), _now_ms()),
+            )
+            conn.commit()
+        return token
+
+    def get_read_tokens(self) -> list[sqlite3.Row]:
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                "SELECT id, name, created_at, disabled FROM read_tokens "
+                "ORDER BY created_at"
+            ).fetchall()
+
+    def authenticate_read_token(self, token: str) -> sqlite3.Row | None:
+        """Look up a web UI token by hash. Returns None for unknown tokens."""
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                "SELECT * FROM read_tokens WHERE token_hash = ?",
+                (hash_token(token),),
+            ).fetchone()
+
+    def set_read_token_disabled(self, token_id: int, disabled: bool) -> bool:
+        with closing(self.connect()) as conn:
+            cur = conn.execute(
+                "UPDATE read_tokens SET disabled = ? WHERE id = ?",
+                (int(disabled), token_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def get_patient(self, patient_id: str) -> sqlite3.Row | None:
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                "SELECT * FROM patients WHERE patient_id = ?",
+                (patient_id,),
+            ).fetchone()
+
     def set_disabled(self, patient_id: str, disabled: bool) -> bool:
         with closing(self.connect()) as conn:
             cur = conn.execute(
@@ -136,6 +195,32 @@ class Database:
             conn.commit()
 
     # ---- scores ----------------------------------------------------------
+
+    def get_sessions(
+        self,
+        table: str,
+        patient_id: str,
+        from_ms: int | None = None,
+        to_ms: int | None = None,
+    ) -> list[sqlite3.Row]:
+        """Finished sessions for one patient, oldest first. Optional inclusive
+        window on start_time (epoch millis)."""
+        if table not in _SCORE_TABLES:
+            raise ValueError(f"unknown score table {table!r}")
+        where = ["patient_id = ?"]
+        params: list = [patient_id]
+        if from_ms is not None:
+            where.append("start_time >= ?")
+            params.append(from_ms)
+        if to_ms is not None:
+            where.append("start_time <= ?")
+            params.append(to_ms)
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                f"SELECT * FROM {table} WHERE {' AND '.join(where)} "
+                "ORDER BY start_time ASC, id ASC",
+                params,
+            ).fetchall()
 
     def upsert_score(self, table: str, row: dict) -> bool:
         """Idempotent insert; True if a new row was stored, False if the

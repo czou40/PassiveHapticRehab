@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHL Score Viewer</title>
+<style>
+  :root {
+    --bg: #0b1f1e;
+    --panel: #12312e;
+    --panel-2: #0e2724;
+    --line: #1f4a45;
+    --text: #e0f2f1;
+    --muted: #b2dfdb;
+    --faint: #7ba9a4;
+    --accent: #4fc3f7;
+    --error: #ff8a80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 24px 10px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 22px; margin: 0; letter-spacing: 0.3px; }
+  #authbar { color: var(--faint); font-size: 13px; }
+  #authbar a { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  main { padding: 8px 24px 48px; max-width: 1080px; margin: 0 auto; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  label { color: var(--muted); font-size: 13px; display: block; margin-bottom: 4px; }
+  select, input[type="password"] {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 15px;
+    min-width: 220px;
+  }
+  button {
+    background: var(--accent);
+    border: none;
+    border-radius: 8px;
+    color: #04212b;
+    font-weight: 600;
+    padding: 9px 16px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  button.secondary {
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    font-weight: 400;
+  }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-end; }
+  .row > div { display: flex; flex-direction: column; }
+  #error {
+    display: none;
+    background: #33151a;
+    border: 1px solid #6b2830;
+    color: var(--error);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+  }
+  h2 { font-size: 17px; margin: 0 0 4px; }
+  #meta { color: var(--faint); font-size: 13px; margin-bottom: 10px; }
+  svg { display: block; width: 100%; height: auto; }
+  #legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 2px 4px; font-size: 13px; color: var(--muted); }
+  .chip { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 14px; }
+  th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  td.dim { color: var(--faint); }
+  .empty { color: var(--faint); padding: 18px 4px; }
+  #token-section input { width: min(420px, 100%); }
+  #token-section .hint { color: var(--faint); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PHL Score Viewer</h1>
+  <div id="authbar"></div>
+</header>
+<main>
+  <div id="error"></div>
+
+  <section id="token-section" class="card" hidden>
+    <form id="token-form" class="row">
+      <div>
+        <label for="token-input">Read token</label>
+        <input id="token-input" type="password" autocomplete="off"
+               placeholder="phr_… (from: score-server create-read-token)">
+      </div>
+      <button type="submit">Save</button>
+    </form>
+    <div class="hint">The token is stored only in this browser (localStorage). Mint one on the
+      server host with <code>uv run score-server create-read-token</code>.</div>
+  </section>
+
+  <section id="controls" class="card" hidden>
+    <div class="row">
+      <div>
+        <label for="patient">Patient</label>
+        <select id="patient"></select>
+      </div>
+      <div>
+        <label for="range">Time range</label>
+        <select id="range">
+          <option value="all">All time</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="365">Last 1 year</option>
+        </select>
+      </div>
+      <button id="refresh" class="secondary" type="button">↻ Refresh</button>
+    </div>
+  </section>
+
+  <section id="chart-section" class="card" hidden>
+    <h2>Game 5 — Finger tapping · taps per finger over time</h2>
+    <div id="meta"></div>
+    <svg id="chart" role="img" aria-label="Per-finger tap counts over time"></svg>
+    <div id="legend"></div>
+    <table id="sessions-table" hidden>
+      <thead><tr id="thead-row"></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div id="empty" class="empty" hidden></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+const LS_KEY = "phr.readToken";
+// One color per finger, in round order — mirrors the Android progress screen.
+const FINGER_COLORS = ["#FFD54F", "#4FC3F7", "#BA68C8", "#FF8A65"];
+const AVG_COLOR = "#FFFFFF";
+const GRID_COLOR = "#1f4a45";
+const AXIS_COLOR = "#7ba9a4";
+
+let token = localStorage.getItem(LS_KEY) || "";
+let patients = [];
+let lastPatientName = "";
+
+const $ = (id) => document.getElementById(id);
+
+function fmtNum(v) {
+  if (v === null || v === undefined) return "–";
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+function fmtDate(ms, withYear) {
+  const d = new Date(ms);
+  return d.toLocaleDateString(undefined, {
+    month: "short", day: "numeric",
+    ...(withYear ? { year: "numeric" } : {}),
+  });
+}
+function fmtDateTime(ms) {
+  return new Date(ms).toLocaleString(undefined,
+    { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function showError(msg) {
+  const el = $("error");
+  el.textContent = msg;
+  el.style.display = msg ? "block" : "none";
+}
+
+// ---- auth -----------------------------------------------------------------
+
+function renderAuth() {
+  const form = $("token-section");
+  const controls = $("controls");
+  const chartSection = $("chart-section");
+  const authbar = $("authbar");
+  if (!token) {
+    form.hidden = false;
+    controls.hidden = true;
+    chartSection.hidden = true;
+    authbar.textContent = "";
+    $("token-input").focus();
+  } else {
+    form.hidden = true;
+    controls.hidden = false;
+    authbar.innerHTML = 'signed in as read-only · <a id="change-token">change token</a>';
+    $("change-token").onclick = () => {
+      localStorage.removeItem(LS_KEY);
+      token = "";
+      showError("");
+      renderAuth();
+      $("token-input").value = "";
+    };
+  }
+}
+
+function loseAuth(message) {
+  localStorage.removeItem(LS_KEY);
+  token = "";
+  renderAuth();
+  showError(message);
+}
+
+$("token-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const t = $("token-input").value.trim();
+  if (!t) return;
+  token = t;
+  localStorage.setItem(LS_KEY, t);
+  $("token-input").value = "";
+  renderAuth();
+  loadPatients();
+});
+
+// ---- data -----------------------------------------------------------------
+
+async function api(path) {
+  const r = await fetch(path, {
+    headers: token ? { Authorization: "Bearer " + token } : {},
+  });
+  if (r.status === 401) { loseAuth("Read token not recognized."); throw new Error("auth"); }
+  if (r.status === 403) { loseAuth("Read token is disabled."); throw new Error("auth"); }
+  if (!r.ok) {
+    let detail = "HTTP " + r.status;
+    try { detail = (await r.json()).detail || detail; } catch (_) {}
+    throw new Error(detail);
+  }
+  return r.json();
+}
+
+function rangeFromMs() {
+  const v = $("range").value;
+  if (v === "all") return null;
+  return Date.now() - Number(v) * 86400000;
+}
+
+async function loadPatients() {
+  try {
+    const body = await api("/v1/patients");
+    patients = body.patients;
+    const sel = $("patient");
+    sel.innerHTML = "";
+    if (!patients.length) {
+      sel.innerHTML = '<option value="">(no patients yet)</option>';
+      $("chart-section").hidden = true;
+      showError("");
+      return;
+    }
+    for (const p of patients) {
+      const label = (p.name || "unnamed") + "  (" + p.patient_id.slice(0, 8) + "…)";
+      const opt = document.createElement("option");
+      opt.value = p.patient_id;
+      opt.textContent = label;
+      sel.appendChild(opt);
+    }
+    lastPatientName = patients[0].name || "";
+    await loadSessions();
+  } catch (err) {
+    if (err.message !== "auth") showError(err.message);
+  }
+}
+
+async function loadSessions() {
+  const pid = $("patient").value;
+  if (!pid) return;
+  const from = rangeFromMs();
+  const q = "/v1/patients/" + encodeURIComponent(pid) + "/sessions?game=Game5" +
+            (from ? "&from=" + from : "");
+  try {
+    const data = await api(q);
+    showError("");
+    render(data);
+  } catch (err) {
+    if (err.message !== "auth") showError(err.message);
+  }
+}
+
+$("patient").addEventListener("change", loadSessions);
+$("range").addEventListener("change", loadSessions);
+$("refresh").addEventListener("click", () => { loadPatients(); });
+
+// ---- chart ----------------------------------------------------------------
+
+function render(data) {
+  $("chart-section").hidden = false;
+  const sessions = data.sessions; // oldest first
+  const fingers = data.fingers || [];
+
+  if (!sessions.length) {
+    $("chart").innerHTML = "";
+    $("legend").innerHTML = "";
+    $("sessions-table").hidden = true;
+    const empty = $("empty");
+    empty.hidden = false;
+    empty.textContent = lastPatientName
+      ? "No Game 5 sessions for " + lastPatientName + " in this range."
+      : "No Game 5 sessions in this range.";
+    $("meta").textContent = "";
+    return;
+  }
+  $("empty").hidden = true;
+
+  const first = sessions[0].start_time;
+  const last = sessions[sessions.length - 1].start_time;
+  const spanDays = (last - first) / 86400000;
+  $("meta").textContent = sessions.length + " session" + (sessions.length === 1 ? "" : "s") +
+    " · " + fmtDate(first, spanDays > 550) + " → " + fmtDate(last, spanDays > 550) +
+    (lastPatientName ? " · " + lastPatientName : "");
+
+  drawChart(sessions, fingers);
+  drawTable(sessions, fingers);
+}
+
+function drawChart(sessions, fingers) {
+  const W = 980, H = 430;
+  const m = { l: 52, r: 22, t: 18, b: 42 };
+  const plotW = W - m.l - m.r, plotH = H - m.t - m.b;
+  const n = sessions.length;
+
+  // Series: one per finger index (by position) + the session average.
+  const maxLen = Math.max(fingers.length, ...sessions.map((s) => s.per_finger.length), 1);
+  const series = [];
+  for (let i = 0; i < maxLen; i++) {
+    series.push({
+      name: fingers[i] || ("Round " + (i + 1)),
+      color: FINGER_COLORS[i % FINGER_COLORS.length],
+      width: 2.5,
+      values: sessions.map((s) => (s.per_finger && s.per_finger[i] != null) ? s.per_finger[i] : null),
+    });
+  }
+  series.push({
+    name: "Average",
+    color: AVG_COLOR,
+    width: 3.5,
+    values: sessions.map((s) => s.score),
+  });
+
+  const all = series.flatMap((s) => s.values).filter((v) => v != null);
+  let yMin = Math.max(0, Math.floor(Math.min.apply(null, all) - 2));
+  let yMax = Math.ceil(Math.max.apply(null, all) + 2);
+  if (yMax - yMin < 4) yMax = yMin + 4;
+
+  const x = (i) => (n === 1) ? m.l + plotW / 2 : m.l + (i * plotW) / (n - 1);
+  const y = (v) => m.t + plotH * (1 - (v - yMin) / (yMax - yMin));
+
+  let out = "";
+
+  // horizontal gridlines + y ticks
+  const ticks = 5;
+  for (let t = 0; t <= ticks; t++) {
+    const v = yMin + ((yMax - yMin) * t) / ticks;
+    const yy = y(v);
+    out += '<line x1="' + m.l + '" y1="' + yy + '" x2="' + (W - m.r) + '" y2="' + yy +
+           '" stroke="' + GRID_COLOR + '" stroke-width="1"/>';
+    out += '<text x="' + (m.l - 8) + '" y="' + (yy + 4) + '" text-anchor="end" ' +
+           'font-size="12" fill="' + AXIS_COLOR + '">' + Math.round(v) + "</text>";
+  }
+
+  // x labels: at most ~8, always include the first and last session
+  const step = Math.max(1, Math.ceil(n / 8));
+  const spanDays = (sessions[n - 1].start_time - sessions[0].start_time) / 86400000;
+  const withYear = spanDays > 550;
+  for (let i = 0; i < n; i++) {
+    const isLast = i === n - 1;
+    if (i % step !== 0 && !isLast) continue;
+    const dx = x(i);
+    const anchor = (i === 0) ? "start" : (isLast ? "end" : "middle");
+    out += '<text x="' + dx + '" y="' + (H - 12) + '" text-anchor="' + anchor +
+           '" font-size="12" fill="' + AXIS_COLOR + '">' +
+           fmtDate(sessions[i].start_time, withYear) + "</text>";
+  }
+
+  // one line per series (nulls create gaps), then point markers with tooltips
+  for (const s of series) {
+    let seg = [];
+    const flush = () => {
+      if (seg.length > 1) {
+        out += '<polyline points="' + seg.map((p) => p.join(",")).join(" ") +
+               '" fill="none" stroke="' + s.color + '" stroke-width="' + s.width +
+               '" stroke-linejoin="round" stroke-linecap="round"/>';
+      } else if (seg.length === 1) {
+        out += '<circle cx="' + seg[0][0] + '" cy="' + seg[0][1] + '" r="1" fill="' + s.color + '"/>';
+      }
+      seg = [];
+    };
+    for (let i = 0; i < n; i++) {
+      const v = s.values[i];
+      if (v == null) { flush(); continue; }
+      seg.push([x(i), y(v)]);
+    }
+    flush();
+  }
+  for (const s of series) {
+    for (let i = 0; i < n; i++) {
+      const v = s.values[i];
+      if (v == null) continue;
+      const tip = s.name + " · " + fmtDateTime(sessions[i].start_time) + " · " + fmtNum(v) +
+                  (s.name === "Average" ? " taps avg" : " taps");
+      out += '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="4" fill="' + s.color +
+             '" stroke="#0b1f1e" stroke-width="1.5"><title>' + tip + "</title></circle>";
+    }
+  }
+
+  const svg = $("chart");
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  svg.innerHTML = out;
+
+  // legend
+  $("legend").innerHTML = series.map((s) =>
+    '<span><span class="chip" style="background:' + s.color + '"></span>' + s.name + "</span>"
+  ).join("");
+}
+
+function drawTable(sessions, fingers) {
+  const maxLen = Math.max(fingers.length, ...sessions.map((s) => s.per_finger.length), 1);
+  const head = ["Session", ...Array.from({ length: maxLen },
+      (_, i) => fingers[i] || ("Round " + (i + 1))), "Average"];
+  $("thead-row").innerHTML = head.map((h) => "<th>" + h + "</th>").join("");
+
+  const tbody = $("tbody");
+  tbody.innerHTML = "";
+  for (let i = sessions.length - 1; i >= 0; i--) { // newest first
+    const s = sessions[i];
+    const cells = [
+      "<td>" + fmtDateTime(s.start_time) + "</td>",
+    ];
+    for (let f = 0; f < maxLen; f++) {
+      const v = s.per_finger && s.per_finger[f];
+      cells.push("<td class=\"" + (v == null ? "dim" : "") + "\">" + fmtNum(v) + "</td>");
+    }
+    cells.push("<td>" + fmtNum(s.score) + "</td>");
+    const tr = document.createElement("tr");
+    tr.innerHTML = cells.join("");
+    tbody.appendChild(tr);
+  }
+  $("sessions-table").hidden = false;
+}
+
+// ---- boot -----------------------------------------------------------------
+
+renderAuth();
+if (token) loadPatients();
+</script>
+</body>
+</html>

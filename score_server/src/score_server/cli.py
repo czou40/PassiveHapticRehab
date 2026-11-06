@@ -32,6 +32,16 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=help_text)
         p.add_argument("patient_id")
 
+    crt = sub.add_parser("create-read-token", help="create a web UI read token (printed once)")
+    crt.add_argument("--name", default="", help="optional human-readable label")
+    sub.add_parser("list-read-tokens", help="list web UI read tokens")
+    for name, help_text, disabled in (
+        ("disable-read-token", "disable a web UI read token", True),
+        ("enable-read-token", "re-enable a web UI read token", False),
+    ):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("token_id", type=int)
+
     args = parser.parse_args(argv)
     config = Config(args.db)
     db = Database(config.db_path)
@@ -45,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         app = create_app(config)
         print(f"score-server v{__version__} (apiVersion {SUPPORTED_API_VERSION})")
         print(f"  db:      {config.db_path}")
+        print(f"  web ui:  http://{args.host}:{args.port}/")
         print(f"  mapped games: Game1, Game5")
         uvicorn.run(app, host=args.host, port=args.port, log_level="info")
         return 0
@@ -79,6 +90,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"patient {args.patient_id} {'disabled' if disabled else 'enabled'}")
             return 0
         print(f"no patient with id {args.patient_id}", file=sys.stderr)
+        return 1
+
+    if args.command == "create-read-token":
+        token = db.create_read_token(args.name)
+        print(f"read token: {token}")
+        print("Paste it into the web UI (http://host:port/) — the browser stores it locally.")
+        print("The token will not be shown again — only its hash is stored.")
+        return 0
+
+    if args.command == "list-read-tokens":
+        rows = db.get_read_tokens()
+        if not rows:
+            print("no read tokens")
+            return 0
+        for r in rows:
+            status = "disabled" if r["disabled"] else "active"
+            print(f"{r['id']}  {r['name'] or '-':<20} {status}")
+        return 0
+
+    if args.command in ("disable-read-token", "enable-read-token"):
+        disabled = args.command == "disable-read-token"
+        if db.set_read_token_disabled(args.token_id, disabled):
+            print(f"read token {args.token_id} {'disabled' if disabled else 'enabled'}")
+            return 0
+        print(f"no read token with id {args.token_id}", file=sys.stderr)
         return 1
 
     return 0

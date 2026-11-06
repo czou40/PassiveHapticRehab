@@ -174,3 +174,159 @@ def test_empty_batch_rejected(env):
     client, _, patient_id, token = env
     r = client.post("/v1/scores", json=make_batch(patient_id, []), headers=auth(token))
     assert r.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Web UI / read API
+# ---------------------------------------------------------------------------
+
+def game5_session(start_ms, end_ms, tap_counts, session_id=None):
+    return {
+        "game": "Game5",
+        "sessionId": session_id or str(uuid.uuid4()),
+        "payload": {"tapCounts": tap_counts, "startTime": start_ms, "endTime": end_ms},
+    }
+
+
+def test_index_serves_web_ui(env):
+    client, *_ = env
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "PHL Score Viewer" in r.text
+    # the page itself is just the shell — data arrives via authenticated fetches
+    assert "/v1/patients" in r.text
+
+
+def test_read_endpoints_require_read_token(env):
+    client, _, patient_id, _ = env
+    assert client.get("/v1/patients").status_code == 401
+    assert client.get(f"/v1/patients/{patient_id}/sessions").status_code == 401
+    # a (patient) bearer token does NOT grant read access
+    assert client.get("/v1/patients", headers=auth("phr_" + "y" * 43)).status_code == 401
+
+
+def test_read_token_roundtrip_and_no_hash_leak(env):
+    client, db, patient_id, _ = env
+    read_token = db.create_read_token("clinic mac")
+    r = client.get("/v1/patients", headers=auth(read_token))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["patients"], body
+    p = body["patients"][0]
+    assert p["patient_id"] == patient_id
+    assert p["name"] == "test patient"
+    assert "token_hash" not in r.text
+
+
+def test_sessions_per_finger_over_time(env):
+    client, db, patient_id, token = env
+    read_token = db.create_read_token()
+    # post two sessions with deliberately inverted start times
+    r = client.post(
+        "/v1/scores",
+        json=make_batch(patient_id, [
+            game5_session(5_000, 6_000, [10.0, 20.0, 30.0, 40.0]),
+            game5_session(1_000, 2_000, [12.0, 22.0, 32.0, 42.0]),
+        ]),
+        headers=auth(token),
+    )
+    assert r.status_code == 200, r.text
+
+    r = client.get(
+        f"/v1/patients/{patient_id}/sessions?game=Game5",
+        headers=auth(read_token),
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["patient_id"] == patient_id
+    assert body["game"] == "Game5"
+    assert body["fingers"] == ["index", "middle", "ring", "pinkie"]
+    assert body["count"] == 2
+    # oldest first, regardless of post order
+    assert [s["start_time"] for s in body["sessions"]] == [1_000, 5_000]
+    first = body["sessions"][0]
+    assert first["per_finger"] == [12.0, 22.0, 32.0, 42.0]
+    assert first["score"] == pytest.approx(27.0)
+    assert first["num_rounds"] == 4
+    # short sessions (fewer fingers) pass through verbatim
+    client.post(
+        "/v1/scores",
+        json=make_batch(patient_id, [game5_session(9_000, 10_000, [5.0, 6.0])]),
+        headers=auth(token),
+    )
+    r = client.get(
+        f"/v1/patients/{patient_id}/sessions?game=Game5",
+        headers=auth(read_token),
+    )
+    assert r.json()["sessions"][-1]["per_finger"] == [5.0, 6.0]
+
+
+def test_sessions_unknown_patient_and_game(env):
+    client, db, patient_id, _ = env
+    read_token = db.create_read_token()
+    assert client.get(
+        "/v1/patients/does-not-exist/sessions", headers=auth(read_token)
+    ).status_code == 404
+    r = client.get(
+        f"/v1/patients/{patient_id}/sessions?game=Game9",
+        headers=auth(read_token),
+    )
+    assert r.status_code == 404
+    assert "Game9" in r.json()["detail"]
+
+
+def test_sessions_time_filter(env):
+    client, db, patient_id, token = env
+    read_token = db.create_read_token()
+    client.post(
+        "/v1/scores",
+        json=make_batch(patient_id, [
+            game5_session(1_000, 2_000, [1.0, 1.0]),
+            game5_session(5_000, 6_000, [2.0, 2.0]),
+            game5_session(9_000, 10_000, [3.0, 3.0]),
+        ]),
+        headers=auth(token),
+    )
+    r = client.get(
+        f"/v1/patients/{patient_id}/sessions?game=Game5&from=5000",
+        headers=auth(read_token),
+    )
+    assert [s["start_time"] for s in r.json()["sessions"]] == [5_000, 9_000]
+
+    r = client.get(
+        f"/v1/patients/{patient_id}/sessions?game=Game5&from=5000&to=5000",
+        headers=auth(read_token),
+    )
+    assert [s["start_time"] for s in r.json()["sessions"]] == [5_000]
+
+
+def test_sessions_game1_detail_shape(env):
+    client, db, patient_id, token = env
+    read_token = db.create_read_token()
+    client.post(
+        "/v1/scores",
+        json=make_batch(patient_id, [dict(GAME1_RECORD)]),
+        headers=auth(token),
+    )
+    r = client.get(
+        f"/v1/patients/{patient_id}/sessions?game=Game1",
+        headers=auth(read_token),
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["fingers"] is None
+    s = body["sessions"][0]
+    assert s["min_angles"] == [10.0, 20.0]
+    assert s["max_angles"] == [80.0, 90.0]
+
+
+def test_read_token_disabled(env):
+    client, db, *_ = env
+    read_token = db.create_read_token("temp")
+    assert client.get("/v1/patients", headers=auth(read_token)).status_code == 200
+    token_id = db.get_read_tokens()[-1]["id"]
+    assert db.set_read_token_disabled(token_id, True)
+    assert client.get("/v1/patients", headers=auth(read_token)).status_code == 403
+    assert db.set_read_token_disabled(token_id, False)
+    assert client.get("/v1/patients", headers=auth(read_token)).status_code == 200
