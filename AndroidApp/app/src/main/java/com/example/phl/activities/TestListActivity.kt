@@ -63,6 +63,16 @@ class TestListActivity : ComponentActivity() {
     companion object {
         private const val SETUP_PREFS_NAME = "phl_setup"
         private const val SETUP_KEY_WIFI_COMPLETE = "wifi_setup_complete"
+        private const val SETUP_KEY_WELCOME_COMPLETE = "welcome_setup_complete"
+
+        // "Skip for now" flags for the current app session (process lifetime).
+        // "Skip" deliberately does not persist to prefs (the next app launch
+        // prompts again), but the flags must survive activity recreation
+        // (rotation, multi-window resizes, other configuration changes) or a
+        // skipped screen would pop back up the moment the activity is
+        // recreated mid-session.
+        private var wifiSkippedThisSession = false
+        private var welcomeSkippedThisSession = false
 
         // How long to wait for the system to validate internet access
         // before asking the user to double-check their Wi-Fi password.
@@ -90,8 +100,10 @@ class TestListActivity : ComponentActivity() {
     private var setupState = SetupState.CHECKING
     private var setupInternetCheckStartedAt = 0L
     private var setupNetworkCallbackRegistered = false
+    private var setupPhase1Active = false
     private var setupDismissed = false
     private var setupSplashView: View? = null
+    private var setupWelcomeView: View? = null
     private var setupBackCallback: OnBackPressedCallback? = null
 
     private val setupHandler = Handler(Looper.getMainLooper())
@@ -127,11 +139,16 @@ class TestListActivity : ComponentActivity() {
             getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         setupPrefs = getSharedPreferences(SETUP_PREFS_NAME, Context.MODE_PRIVATE)
         setupFirstRun = !setupPrefs.getBoolean(SETUP_KEY_WIFI_COMPLETE, false)
-        // Wi-Fi setup splash: skipped only when the device is connected to
-        // Wi-Fi with a validated internet connection. Otherwise the splash
-        // explains what's wrong (no Wi-Fi, or Wi-Fi without internet).
-        if (hasValidatedInternet()) {
-            setupDismissed = true
+        // Onboarding is two phases: the Wi-Fi setup splash (phase 1) and
+        // the welcome page (phase 2). Phase 1 is skipped only when the
+        // device is connected to Wi-Fi with a validated internet
+        // connection, or when the user tapped "Skip for now" earlier in
+        // this session; otherwise the splash explains what's wrong (no
+        // Wi-Fi, or Wi-Fi without internet). Phase 2 is skipped once the
+        // user has completed it (persisted) or tapped "Skip for now"
+        // earlier in this session.
+        if (hasValidatedInternet() || wifiSkippedThisSession) {
+            proceedToWelcomeIfNeeded()
         } else {
             showSetupSplash()
         }
@@ -146,14 +163,7 @@ class TestListActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         setupHandler.removeCallbacks(setupPollRunnable)
-        if (setupNetworkCallbackRegistered) {
-            try {
-                setupConnectivityManager.unregisterNetworkCallback(setupNetworkCallback)
-            } catch (e: Exception) {
-                Log.w("TestListActivity", "Could not unregister network callback", e)
-            }
-            setupNetworkCallbackRegistered = false
-        }
+        unregisterSetupNetworkCallback()
     }
 
     // ------------------------------------------------------------------
@@ -161,6 +171,7 @@ class TestListActivity : ComponentActivity() {
     // ------------------------------------------------------------------
 
     private fun showSetupSplash() {
+        setupPhase1Active = true
         // Inflate the splash on top of the Compose content. Both are children
         // of the window's content FrameLayout; the splash is added last, so
         // it draws over the game list.
@@ -177,15 +188,19 @@ class TestListActivity : ComponentActivity() {
         splash.findViewById<View>(R.id.button_try_again).setOnClickListener { openWifiSettings() }
         splash.findViewById<View>(R.id.button_continue).setOnClickListener { dismissSetupSplash() }
         splash.findViewById<View>(R.id.button_skip_setup).setOnClickListener {
-            // Skip without persisting: the next app launch prompts again.
+            // Skip without persisting: skips only this phase, so the next
+            // app launch prompts for Wi-Fi again. The session flag keeps it
+            // hidden for the rest of this session, including across any
+            // activity recreation (rotation, multi-window resize, ...).
+            wifiSkippedThisSession = true
             dismissSetupSplash(persist = false)
         }
 
-        // While the splash is up, back must not let the user leave the setup
-        // flow (same rule as the old MainActivity behavior).
+        // While any onboarding phase is up, back must not let the user leave
+        // the setup flow (same rule as the old MainActivity behavior).
         val backCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // Intentionally empty: keep the user in the Wi-Fi setup flow.
+                // Intentionally empty: keep the user in the setup flow.
             }
         }
         setupBackCallback = backCallback
@@ -207,6 +222,16 @@ class TestListActivity : ComponentActivity() {
         }
     }
 
+    private fun unregisterSetupNetworkCallback() {
+        if (!setupNetworkCallbackRegistered) return
+        try {
+            setupConnectivityManager.unregisterNetworkCallback(setupNetworkCallback)
+        } catch (e: Exception) {
+            Log.w("TestListActivity", "Could not unregister network callback", e)
+        }
+        setupNetworkCallbackRegistered = false
+    }
+
     /**
      * True when a Wi-Fi network is connected AND the system has validated
      * that it actually reaches the internet (not just associated with an
@@ -225,7 +250,7 @@ class TestListActivity : ComponentActivity() {
     }
 
     private fun evaluateSetupConnectivity() {
-        if (setupDismissed) return
+        if (setupDismissed || !setupPhase1Active) return
         var wifiConnected = false
         var internetValidated = false
         for (network in setupConnectivityManager.allNetworks) {
@@ -254,7 +279,7 @@ class TestListActivity : ComponentActivity() {
     }
 
     private fun updateSetupState(newState: SetupState) {
-        if (setupDismissed) return
+        if (setupDismissed || !setupPhase1Active) return
         if (newState == SetupState.CHECKING_INTERNET && setupState != SetupState.CHECKING_INTERNET) {
             setupInternetCheckStartedAt = System.currentTimeMillis()
         }
@@ -335,26 +360,113 @@ class TestListActivity : ComponentActivity() {
     }
 
     /**
-     * Closes the splash. When [persist] is true (setup completed or the user
-     * tapped Continue), the setup-complete flag is saved so the next app
-     * launch goes straight to the game list. When false (the user tapped
-     * "Skip for now"), the flag is left untouched, so the next launch prompts
-     * again.
+     * Closes the Wi-Fi splash (phase 1). When [persist] is true (setup
+     * completed or the user tapped Continue), the setup-complete flag is
+     * saved so the next app launch goes straight to the game list when Wi-Fi
+     * is already connected. When false (the user tapped "Skip for now"), the
+     * flag is left untouched, so the next launch prompts for Wi-Fi again.
+     *
+     * Either way, moving on from this splash proceeds to the welcome page
+     * (phase 2) if it has not been completed yet.
      */
     private fun dismissSetupSplash(persist: Boolean = true) {
-        if (setupDismissed) return
-        setupDismissed = true
+        if (!setupPhase1Active) return
+        setupPhase1Active = false
         if (persist) {
             setupPrefs.edit().putBoolean(SETUP_KEY_WIFI_COMPLETE, true).apply()
         }
         setupHandler.removeCallbacks(setupPollRunnable)
+        unregisterSetupNetworkCallback()
+        // The phase 1 back callback stays behind; the welcome page (if shown)
+        // installs its own.
         setupBackCallback?.isEnabled = false
-        val splash = setupSplashView ?: return
-        splash.animate()
+        val splash = setupSplashView
+        setupSplashView = null
+        if (splash != null) {
+            splash.animate()
+                .alpha(0f)
+                .setDuration(300)
+                .withEndAction { splash.visibility = View.GONE }
+                .start()
+        }
+        proceedToWelcomeIfNeeded()
+    }
+
+    /**
+     * Shows the welcome page (phase 2) if the user has not completed it yet,
+     * otherwise finishes onboarding.
+     */
+    private fun proceedToWelcomeIfNeeded() {
+        if (setupPrefs.getBoolean(SETUP_KEY_WELCOME_COMPLETE, false)
+            || welcomeSkippedThisSession) {
+            finishOnboarding()
+        } else {
+            showWelcomeSplash()
+        }
+    }
+
+    /**
+     * Phase 2: the welcome page. "Get started" marks onboarding as completed
+     * for good; "Skip for now" only skips this page, so it is shown again on
+     * the next launch.
+     */
+    private fun showWelcomeSplash() {
+        val contentFrame = findViewById<ViewGroup>(android.R.id.content)
+        val welcome = layoutInflater.inflate(R.layout.view_setup_welcome, contentFrame, false)
+        welcome.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        contentFrame.addView(welcome)
+        setupWelcomeView = welcome
+
+        // While the welcome page is up, back must not let the user leave the
+        // setup flow.
+        val backCallback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                // Intentionally empty: keep the user in the setup flow.
+            }
+        }
+        setupBackCallback = backCallback
+        onBackPressedDispatcher.addCallback(this, backCallback)
+
+        welcome.findViewById<View>(R.id.button_welcome_continue).setOnClickListener {
+            setupPrefs.edit().putBoolean(SETUP_KEY_WELCOME_COMPLETE, true).apply()
+            finishOnboarding()
+            hideWelcomeSplash()
+        }
+        welcome.findViewById<View>(R.id.button_skip_setup).setOnClickListener {
+            // Skip without persisting: skips only this page, so the next
+            // app launch shows it again. The session flag keeps it hidden
+            // for the rest of this session, including across any activity
+            // recreation (rotation, multi-window resize, ...).
+            welcomeSkippedThisSession = true
+            finishOnboarding()
+            hideWelcomeSplash()
+        }
+    }
+
+    private fun hideWelcomeSplash() {
+        val welcome = setupWelcomeView ?: return
+        setupWelcomeView = null
+        welcome.animate()
             .alpha(0f)
             .setDuration(300)
-            .withEndAction { splash.visibility = View.GONE }
+            .withEndAction { welcome.visibility = View.GONE }
             .start()
+    }
+
+    /**
+     * All onboarding phases are done: stop the connectivity bookkeeping and
+     * let the back button exit again.
+     */
+    private fun finishOnboarding() {
+        if (setupDismissed) return
+        setupDismissed = true
+        setupPhase1Active = false
+        setupHandler.removeCallbacks(setupPollRunnable)
+        unregisterSetupNetworkCallback()
+        setupBackCallback?.isEnabled = false
     }
 }
 

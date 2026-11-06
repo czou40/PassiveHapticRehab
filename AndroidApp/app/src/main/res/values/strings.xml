@@ -159,7 +159,7 @@
     <string name="title_activity_main_unity">MainUnityActivity</string>
 
     <string name="game_view_content_description">Game view</string>
-    <string name="title_activity_test">TestActivity</string>
+    <string name="title_activity_test">Passive Haptic Rehab</string>
     <string name="title_activity_game_instruction">GameInstructionActivity</string>
     <string name="title_activity_dashboard">DashboardActivity</string>
     <string name="title_activity_progress_visualization">ProgressVisualizationActivity</string>
@@ -181,6 +181,11 @@
     <string name="setup_success_title">You\u2019re Connected!</string>
     <string name="setup_success_sub">You\u2019re all set up. Let\u2019s get started!</string>
     <string name="setup_continue_button">Continue</string>
+    <!-- Onboarding phase 2: welcome / computer-vision page -->
+    <string name="setup_welcome_title">Welcome to Passive Haptic Rehab!</string>
+    <string name="setup_welcome_sub">This app uses on-device computer vision. The tablet\'s camera looks at your movements to control the games.</string>
+    <string name="setup_welcome_note">All processing happens on this device, and video is not recorded or shared.</string>
+    <string name="setup_welcome_button">Get Started</string>
 
     <!-- Game 5 progress (end-of-game) screen -->
     <string name="title_activity_game5_progress">Finger Tapping Progress</string>
