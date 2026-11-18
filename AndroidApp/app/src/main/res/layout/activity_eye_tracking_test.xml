@@ -1,0 +1,422 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    android:keepScreenOn="true">
+
+    <!-- Moving target; always behind the other layers -->
+    <com.example.phl.activities.eyetrack.EyeTrackingView
+        android:id="@+id/eye_tracking_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Countdown while the test runs -->
+    <LinearLayout
+        android:id="@+id/test_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/timer_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0:00"
+            android:textColor="@android:color/white"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Small face-presence chip (deliberately not a camera preview) -->
+    <TextView
+        android:id="@+id/face_chip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="16dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp"
+        android:textColor="@android:color/white"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <!-- Shown while we wait for a face before the test can start -->
+    <LinearLayout
+        android:id="@+id/wait_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Looking for your face…"
+            android:textColor="@android:color/white"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="Sit back so your face and upper body are visible to the front camera. The test starts as soon as we find you."
+            android:textColor="#B3FFFFFF"
+            android:textSize="16sp" />
+    </LinearLayout>
+
+    <!--
+        Small corner preview of the front camera, for debugging only
+        (same CameraX Preview + PreviewView setup as the ball test's
+        CameraFragment). Shown while waiting for a face and during the
+        test; hidden on the instructions and results pages.
+    -->
+    <FrameLayout
+        android:id="@+id/debug_preview_frame"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="16dp"
+        android:background="#80FFFFFF"
+        android:padding="2dp"
+        android:visibility="gone">
+
+        <androidx.camera.view.PreviewView
+            android:id="@+id/debug_preview"
+            android:layout_width="240dp"
+            android:layout_height="180dp" />
+    </FrameLayout>
+
+    <!--
+        Instruction / setup page. Mirrors the Game 5 instruction overlay:
+        dark left panel (back arrow + title + target-path preview) and a
+        teal right panel with the "why" and the start button.
+    -->
+    <LinearLayout
+        android:id="@+id/instructions_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
+
+        <!-- Left: dark panel with back arrow, title and path preview -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="7"
+            android:background="@android:color/black"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="24dp">
+
+                <ImageView
+                    android:id="@+id/back_arrow"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:contentDescription="Back to game select"
+                    android:src="@drawable/baseline_arrow_back_24"
+                    app:tint="@android:color/white" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="24dp"
+                    android:text="@string/title_activity_eye_tracking_test"
+                    android:textColor="@android:color/white"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Static preview of the selected target path -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <com.example.phl.activities.eyetrack.EyeTrackingView
+                    android:id="@+id/pattern_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="The target will follow this path during the test."
+                android:textColor="@android:color/white"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <!-- Right: teal panel with the "why", options and start button -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="5"
+            android:background="#FF2F8A78"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Why Should I do this"
+                android:textColor="@android:color/white"
+                android:textSize="36sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:text="Follow the moving dot with your eyes while a short video of your face is recorded. Keep your face in front of the camera: if we lose sight of it, the target pauses until you are in frame again."
+                android:textColor="@android:color/white"
+                android:textSize="24sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="Movement pattern"
+                android:textColor="@android:color/white"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/pattern_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+
+                <RadioButton
+                    android:id="@+id/pattern_circle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="Circle"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+
+                <RadioButton
+                    android:id="@+id/pattern_figure_eight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Figure Eight"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+
+                <RadioButton
+                    android:id="@+id/pattern_square"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Square"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+
+                <RadioButton
+                    android:id="@+id/pattern_zig_zag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Zig Zag"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+            </RadioGroup>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="Duration"
+                android:textColor="@android:color/white"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/duration_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:orientation="horizontal">
+
+                <RadioButton
+                    android:id="@+id/duration_15"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:text="15 s"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+
+                <RadioButton
+                    android:id="@+id/duration_30"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:checked="true"
+                    android:text="30 s"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+
+                <RadioButton
+                    android:id="@+id/duration_60"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="60 s"
+                    android:textColor="@android:color/white"
+                    android:textSize="18sp" />
+            </RadioGroup>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/start_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="64dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="16dp"
+                android:text="Let's Begin!"
+                android:textColor="#FF5B2626"
+                android:textSize="32sp"
+                android:textStyle="bold"
+                app:backgroundTint="#FFFFC167"
+                app:cornerRadius="8dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!--
+        Results page. Mirrors the Game 5 progress screen: teal background,
+        avatar + headline up top, details in the middle, buttons bottom-right.
+    -->
+    <LinearLayout
+        android:id="@+id/results_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/results_background"
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:paddingTop="44dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/results_avatar"
+                android:layout_width="140dp"
+                android:layout_height="140dp"
+                android:contentDescription="@string/progress_game5_congrats_avatar_desc"
+                android:src="@drawable/doc_avatar_ok" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="16dp"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Test complete"
+                    android:textColor="@android:color/white"
+                    android:textSize="34sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/results_subtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Your eye tracking video was saved on this device."
+                    android:textColor="#B2DFDB"
+                    android:textSize="17sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/video_file_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="monospace"
+            android:textColor="@android:color/white"
+            android:textIsSelectable="true"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/face_summary_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="#B2DFDB"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/paused_note_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="#B2DFDB"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/open_video_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:backgroundTint="#FF00897B"
+                android:minHeight="56dp"
+                android:text="Open video"
+                android:textColor="@android:color/white"
+                android:textSize="20sp" />
+
+            <Button
+                android:id="@+id/back_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:backgroundTint="#FF00897B"
+                android:minWidth="220dp"
+                android:minHeight="56dp"
+                android:text="@string/progress_game5_back"
+                android:textColor="@android:color/white"
+                android:textSize="20sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

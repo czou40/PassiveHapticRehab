@@ -23,6 +23,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.CAMERA_FRONT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
 
@@ -114,6 +115,22 @@
             android:name=".activities.BallTestActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+        <activity
+            android:name=".activities.eyetrack.EyeTrackingTestActivity"
+            android:exported="false"
+            android:label="@string/title_activity_eye_tracking_test"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.PHL.NoActionBar" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.eyetracking.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/eye_tracking_files" />
+        </provider>
 
         <service android:name=".services.RemoteControlService" />
 

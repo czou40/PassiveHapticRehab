@@ -203,6 +203,9 @@ dependencies {
     // CameraX View class
     implementation "androidx.camera:camera-view:$camerax_version"
 
+    // CameraX Video library (MediaRecorder capture used by the Eye Tracking Test)
+    implementation "androidx.camera:camera-video:$camerax_version"
+
     // Filament: Do not upgrade to 1.4x because of a bug
     implementation 'com.google.android.filament:filament-android:1.30.0'
     implementation 'com.google.android.filament:filament-utils-android:1.30.0'
