@@ -40,6 +40,18 @@ public class CaterpillarController : MonoBehaviour
         this.active = active;
     }
 
+    /// <summary>
+    /// Begins a round: fresh position/state and the baseline crawl speed.
+    /// Must be called when the round starts, because Start() (which resets
+    /// currSpeed) can run in either order relative to the workflow's own
+    /// Start(), so nothing else guarantees the baseline is set.
+    /// </summary>
+    public void startRound()
+    {
+        Reset();
+        active = true;
+    }
+
     IEnumerator Countdown()
     {
         int counter = 1;
@@ -48,21 +60,29 @@ public class CaterpillarController : MonoBehaviour
             yield return new WaitForSeconds(1); 
             counter--;
         }
-        currSpeed -= speed;
+        // Restore the baseline crawl after the tap's slow-down
+        currSpeed += speed;
+        if (currSpeed > speed)
+        {
+            currSpeed = speed;
+        }
     }
 
-    public void moveCaterpillar()
+    public void slowCaterpillar()
     {
-        Debug.Log("Move caterpillar called");
+        Debug.Log("Slow caterpillar called");
         if (active)
         {
             Vector3 pos = new Vector3(transform.position.x + Random.Range(-2, 2), transform.position.y + Random.Range(-4, 0), transform.position.z);
             GameObject effect = (GameObject)Instantiate(effects, pos, transform.rotation);
             effect.active = true;
-            Debug.Log("Move caterpillar");
-            currSpeed += speed;
+            // Tapping slows the caterpillar for ~1 second (restored by Countdown)
+            currSpeed -= speed;
+            if (currSpeed < 0)
+            {
+                currSpeed = 0;
+            }
             StartCoroutine(Countdown());
-            //transform.position -= new Vector3(0, currSpeed * 10 * Time.deltaTime, 0);
         }
     }
 
@@ -92,6 +112,5 @@ public class CaterpillarController : MonoBehaviour
         {
             clones[i].SetActive(false);
         }
-
     }
 }

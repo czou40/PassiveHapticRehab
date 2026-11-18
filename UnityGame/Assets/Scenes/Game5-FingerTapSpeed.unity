@@ -1607,7 +1607,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   warningObject: {fileID: 1346458883}
   WarningMessage: Please adjust your position so that your hand is visible.
+  visibilitySource: 0
   isInGameScene: 1
+  isGameInPlay: 1
   shouldPauseWhenNotVisible: 1
   shouldShowWarningWhenPaused: 1
   countDownTimeBeforeGameStart: 5
@@ -1803,7 +1805,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 820274d3520b7da42aa725d27f4d2e2a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  bufferTime: 0.5
   ScoreText: {fileID: 336833334}
   caterpillar: {fileID: 1559361833}
   gameEvent:
@@ -4746,7 +4747,7 @@ Transform:
   m_GameObject: {fileID: 1559361833}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.06, y: 6.33, z: 0}
+  m_LocalPosition: {x: 0, y: 6, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -4765,7 +4766,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2f515c7758e4b4849b67fd774b60dc41, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  speed: 0.2
+  speed: 0.22180754
   slowFactor: 10
   startPosition: {x: 0, y: 6, z: 0}
   effect: {fileID: 0}

@@ -20,9 +20,12 @@ public class Game5Workflow : MonoBehaviour
     private bool fingerTouching = false;
     private bool fingerSeparated = false;
     
-    public float bufferTime = 1f;
-    private float tappingBuffer;
-    private bool buffered = false;
+    // Minimum interval between registered taps. Short enough to keep up with
+    // rapid tapping (each tap spawns its own flower, so multiple flowers can
+    // be on screen at once) but long enough to ignore a single
+    // pose-estimation jitter frame.
+    private const float TapDebounceTime = 0.15f;
+    private float tapDebounce;
 
     private HandMovementControl HandMovementControl;
 
@@ -98,7 +101,7 @@ public class Game5Workflow : MonoBehaviour
         Timer = GetComponent<Timer>();
         initializeCurrentStage();
 
-        tappingBuffer = bufferTime;
+        tapDebounce = 0f;
     }
 
 
@@ -112,38 +115,26 @@ public class Game5Workflow : MonoBehaviour
         if (CurrentStage == GameStage.INDEX_GAME || CurrentStage == GameStage.MIDDLE_GAME || CurrentStage == GameStage.RING_GAME || CurrentStage == GameStage.PINKIE_GAME)
         {
             //Debug.Log("Caterpillar updated");
-            caterpillar.GetComponent<CaterpillarController>().moveCaterpillar();
+            caterpillar.GetComponent<CaterpillarController>().slowCaterpillar();
         }
     }
 
     // Update is called once per frame
     void Update()
     {
-        if (!buffered)
+        if (tapDebounce > 0.0f)
         {
-            tappingBuffer -= Time.deltaTime;
+            tapDebounce -= Time.deltaTime;
         }
-        
-        if (tappingBuffer <= 0.0f)
-        {
-            buffered = true;
-            tappingBuffer = bufferTime;
-        }
-        Debug.Log($"buffered: {buffered}, fingerTouching: {fingerTouching}, fingerSeparated: {fingerSeparated}, CurrentStage: {CurrentStage}");
 
-        if (buffered && fingerTouching && fingerSeparated)
+        if (tapDebounce <= 0.0f && fingerTouching && fingerSeparated)
         {
             updateCaterpillar();
             fingerTouching = false;
             fingerSeparated = false;
-            buffered = false;
-            tappingBuffer = bufferTime;
+            tapDebounce = TapDebounceTime;
             //condition reached, increment score
             FingerTapCount += 1;
-            //Debug.Log("Tap count: " + FingerTapCount);
-            
-            //reset the exceed flags
-            
         }
         checkScore();
     }
@@ -389,7 +380,7 @@ public class Game5Workflow : MonoBehaviour
                 GameStepInstructionShower.HideInstruction();
                 HandMovementControl.ShowInstruction1();
                 Timer.StartTimer(TimerDuration);
-                caterpillar.GetComponent<CaterpillarController>().setActive(true);
+                caterpillar.GetComponent<CaterpillarController>().startRound();
                 break;
             case GameStage.ROUND_RESULT_INDEX:
                 Debug.Log("ROUND_RESULT_INDEX");
@@ -424,7 +415,7 @@ public class Game5Workflow : MonoBehaviour
                 GameStepInstructionShower.HideInstruction();
                 HandMovementControl.ShowInstruction2();
                 Timer.StartTimer(TimerDuration);
-                caterpillar.GetComponent<CaterpillarController>().setActive(true);
+                caterpillar.GetComponent<CaterpillarController>().startRound();
                 break;
             case GameStage.ROUND_RESULT_MIDDLE:
                 Debug.Log("ROUND_RESULT_MIDDLE");
@@ -459,7 +450,7 @@ public class Game5Workflow : MonoBehaviour
                 GameStepInstructionShower.HideInstruction();
                 HandMovementControl.ShowInstruction2();
                 Timer.StartTimer(TimerDuration);
-                caterpillar.GetComponent<CaterpillarController>().setActive(true);
+                caterpillar.GetComponent<CaterpillarController>().startRound();
                 break;
             case GameStage.ROUND_RESULT_RING:
                 Debug.Log("ROUND_RESULT_RING");
@@ -494,7 +485,7 @@ public class Game5Workflow : MonoBehaviour
                 GameStepInstructionShower.HideInstruction();
                 HandMovementControl.ShowInstruction2();
                 Timer.StartTimer(TimerDuration);
-                caterpillar.GetComponent<CaterpillarController>().setActive(true);
+                caterpillar.GetComponent<CaterpillarController>().startRound();
                 break;
             case GameStage.ROUND_RESULT_PINKIE:
                 Debug.Log("ROUND_RESULT_PINKIE");
