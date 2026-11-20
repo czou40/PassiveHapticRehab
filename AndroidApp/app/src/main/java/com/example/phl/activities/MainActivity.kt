@@ -16,6 +16,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.example.phl.R
 import com.example.phl.activities.eyetrack.EyeTrackingTestActivity
+import com.example.phl.activities.eyetrack.ReadingTestActivity
 import com.example.phl.services.RemoteControlService
 import com.example.phl.utils.QRCodeGenerator
 
@@ -129,6 +130,11 @@ class MainActivity : MyBaseActivity() {
         val button8 = findViewById<Button>(R.id.button8)
         button8.setOnClickListener { v: View? ->
             val intent = Intent(this, EyeTrackingTestActivity::class.java)
+            startActivity(intent)
+        }
+        val button9 = findViewById<Button>(R.id.button9)
+        button9.setOnClickListener { v: View? ->
+            val intent = Intent(this, ReadingTestActivity::class.java)
             startActivity(intent)
         }
         val settingsIcon = findViewById<ImageView>(R.id.settings_icon)

@@ -211,4 +211,7 @@
 
     <!-- Eye tracking test -->
     <string name="title_activity_eye_tracking_test">Eye Tracking Test</string>
+
+    <!-- Reading test -->
+    <string name="title_activity_reading_test">Reading Test</string>
 </resources>

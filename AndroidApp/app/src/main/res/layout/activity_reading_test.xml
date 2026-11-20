@@ -1,0 +1,369 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    android:keepScreenOn="true">
+
+    <!--
+        The page the user reads aloud. Full-bleed white (so the page, not a
+        panel, is what the camera sees behind the user's face), with padding
+        reserved at the top and bottom for the timer and the "Done reading"
+        button so the text can never sit under them. Invisible until the run
+        starts: the waiting-for-face screen is black.
+    -->
+    <com.example.phl.activities.eyetrack.ReadingTestView
+        android:id="@+id/reading_test_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/white"
+        android:paddingTop="56dp"
+        android:paddingBottom="96dp"
+        android:visibility="invisible" />
+
+    <!-- Elapsed reading time (no countdown: the user decides when they are done) -->
+    <LinearLayout
+        android:id="@+id/test_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/timer_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0:00"
+            android:textColor="#FF37474F"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Small face-presence chip (deliberately not a camera preview) -->
+    <TextView
+        android:id="@+id/face_chip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="16dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp"
+        android:textColor="@android:color/white"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <!-- Shown while we wait for a face before the reading can start -->
+    <LinearLayout
+        android:id="@+id/wait_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Looking for your face…"
+            android:textColor="@android:color/white"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="Sit back so your face and upper body are visible to the front camera. The text appears as soon as we find you."
+            android:textColor="#B3FFFFFF"
+            android:textSize="16sp" />
+    </LinearLayout>
+
+    <!--
+        Small corner preview of the front camera. This is only a "am I
+        actually in frame?" aid while we wait for a face; it is hidden as
+        soon as the reading starts, because the page is using the whole
+        screen.
+    -->
+    <FrameLayout
+        android:id="@+id/debug_preview_frame"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="16dp"
+        android:background="#80FFFFFF"
+        android:padding="2dp"
+        android:visibility="gone">
+
+        <androidx.camera.view.PreviewView
+            android:id="@+id/debug_preview"
+            android:layout_width="240dp"
+            android:layout_height="180dp" />
+    </FrameLayout>
+
+    <!--
+        "Done reading": the run has no fixed length, so this is what ends it.
+    -->
+    <LinearLayout
+        android:id="@+id/done_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingTop="12dp"
+        android:paddingBottom="20dp"
+        android:visibility="gone">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/done_button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="48dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="48dp"
+            android:paddingBottom="12dp"
+            android:text="Done reading"
+            android:textColor="#FF5B2626"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            app:backgroundTint="#FFFFC167"
+            app:cornerRadius="8dp" />
+    </LinearLayout>
+
+    <!--
+        Instruction / setup page. Mirrors the eye tracking test: dark left
+        panel (back arrow + title + a preview of the page) and a teal right
+        panel with the "why" and the start button.
+    -->
+    <LinearLayout
+        android:id="@+id/instructions_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
+
+        <!-- Left: dark panel with back arrow, title and page preview -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="7"
+            android:background="@android:color/black"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="24dp">
+
+                <ImageView
+                    android:id="@+id/back_arrow"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:contentDescription="Back to game select"
+                    android:src="@drawable/baseline_arrow_back_24"
+                    app:tint="@android:color/white" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="24dp"
+                    android:text="@string/title_activity_reading_test"
+                    android:textColor="@android:color/white"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Preview of the page, scaled down to fit the panel -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <com.example.phl.activities.eyetrack.ReadingTestView
+                    android:id="@+id/reading_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="This is the passage you will read aloud."
+                android:textColor="@android:color/white"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <!-- Right: teal panel with the "why" and the start button -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="5"
+            android:background="#FF2F8A78"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Why Should I do this"
+                android:textColor="@android:color/white"
+                android:textSize="36sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:text="Read the passage out loud at your normal pace. A video of your face — with sound — is recorded, so your doctor can watch how your eyes move while you read. Keep your face in front of the camera. Tap “Done reading” when you reach the end."
+                android:textColor="@android:color/white"
+                android:textSize="24sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/start_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="32dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingStart="64dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="16dp"
+                android:text="Let's Begin!"
+                android:textColor="#FF5B2626"
+                android:textSize="32sp"
+                android:textStyle="bold"
+                app:backgroundTint="#FFFFC167"
+                app:cornerRadius="8dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!--
+        Results page, same shape as the eye tracking test's: teal background,
+        avatar + headline up top, details in the middle, buttons bottom-right.
+    -->
+    <LinearLayout
+        android:id="@+id/results_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/results_background"
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:paddingTop="44dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/results_avatar"
+                android:layout_width="140dp"
+                android:layout_height="140dp"
+                android:contentDescription="@string/progress_game5_congrats_avatar_desc"
+                android:src="@drawable/doc_avatar_ok" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="16dp"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Reading complete"
+                    android:textColor="@android:color/white"
+                    android:textSize="34sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/results_subtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Your reading video and audio were saved on this device."
+                    android:textColor="#B2DFDB"
+                    android:textSize="17sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/read_time_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="@android:color/white"
+            android:textSize="20sp" />
+
+        <TextView
+            android:id="@+id/video_file_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:textColor="@android:color/white"
+            android:textIsSelectable="true"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/face_summary_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="#B2DFDB"
+            android:textSize="17sp"
+            android:visibility="gone" />
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/open_video_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:backgroundTint="#FF00897B"
+                android:minHeight="56dp"
+                android:text="Open video"
+                android:textColor="@android:color/white"
+                android:textSize="20sp" />
+
+            <Button
+                android:id="@+id/back_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:backgroundTint="#FF00897B"
+                android:minWidth="220dp"
+                android:minHeight="56dp"
+                android:text="@string/progress_game5_back"
+                android:textColor="@android:color/white"
+                android:textSize="20sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

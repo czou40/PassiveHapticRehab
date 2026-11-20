@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Recordings written by the native (non-Unity) tests. One provider is
+    declared for both: the eye tracking test's videos and sidecar logs live in
+    eye_tracking/, the reading test's in reading_test/.
+-->
 <paths>
     <external-files-path
         name="eye_tracking"
         path="eye_tracking/" />
+    <external-files-path
+        name="reading_test"
+        path="reading_test/" />
 </paths>

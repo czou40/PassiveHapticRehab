@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="142dp"
+    android:height="129dp"
+    android:viewportWidth="142"
+    android:viewportHeight="129">
+
+    <!-- Light background -->
+    <path
+        android:fillColor="#E0F2F1"
+        android:pathData="M0,0 h142 v129 h-142 z" />
+
+    <!-- Lines of the passage being read (ragged right, like the page) -->
+    <path
+        android:fillColor="#006064"
+        android:pathData="M15,14 h112 v8 h-112 z" />
+    <path
+        android:fillColor="#00838F"
+        android:pathData="M15,28 h94 v8 h-94 z" />
+    <path
+        android:fillColor="#006064"
+        android:pathData="M15,42 h112 v8 h-112 z" />
+    <path
+        android:fillColor="#00838F"
+        android:pathData="M15,56 h78 v8 h-78 z" />
+
+    <!-- Eye reading the page -->
+    <path
+        android:fillColor="#006064"
+        android:fillType="evenOdd"
+        android:pathData="M14,98 C40,72 102,72 128,98 C102,124 40,124 14,98 Z
+        M30,98 C48,80 94,80 112,98 C94,116 48,116 30,98 Z" />
+
+    <!-- Iris -->
+    <path
+        android:fillColor="#00838F"
+        android:pathData="M56,98 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0" />
+
+    <!-- Pupil -->
+    <path
+        android:fillColor="#002528"
+        android:pathData="M64,98 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+
+    <!-- Specular highlight -->
+    <path
+        android:fillColor="#E0F7FA"
+        android:pathData="M71,92 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+</vector>

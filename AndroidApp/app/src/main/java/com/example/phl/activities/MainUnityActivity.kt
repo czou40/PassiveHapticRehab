@@ -15,7 +15,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.camera.view.PreviewView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import com.example.phl.activities.FingerTapSpeedOverlay
 import com.example.phl.activities.unity.ShoulderExtensionFlexionOverlay
 import com.example.phl.services.MediaPipeService
 import com.example.phl.utils.PermissionManager
@@ -37,6 +41,10 @@ class MainUnityActivity : UnityPlayerGameActivity() {
     private var previewView: PreviewView? = null
     private var overlayView: HolisticOverlayView? = null
     private var handOverlayView: ImageView? = null
+
+    // Which pre-game instruction overlay to draw over the Unity frame;
+    // driven by the "loadScene" intent extra from TestListActivity.
+    private val instructionScene = mutableStateOf<Scene?>(null)
 
     private val cameraImageHeight = 480
     private val cameraImageWidth = 640
@@ -64,6 +72,7 @@ class MainUnityActivity : UnityPlayerGameActivity() {
         // Setup activity layout
 //        addControlsToUnityFrame()
         addCameraPreviewToUnityFrame()
+        instructionScene.value = intent?.extras?.getString("loadScene")?.let { runCatching { Scene.valueOf(it) }.getOrNull() }
         addComposeViewToUnityFrame()
 
     }
@@ -119,6 +128,7 @@ class MainUnityActivity : UnityPlayerGameActivity() {
 
         if (intent.extras!!.containsKey("loadScene")) {
             val scene = Scene.valueOf(intent.extras!!.getString("loadScene")!!)
+            instructionScene.value = scene
             UnityAPI.loadStartScene(scene)
         }
     }
@@ -294,7 +304,11 @@ class MainUnityActivity : UnityPlayerGameActivity() {
 
         val composeView = ComposeView(unityPlayer.context).apply {
             setContent {
-                ShoulderExtensionFlexionOverlay()
+                when (instructionScene.value) {
+                    Scene.GAME_5 -> FingerTapSpeedOverlay()
+                    Scene.GAME_1 -> ShoulderExtensionFlexionOverlay()
+                    else -> Unit
+                }
             }
         }
         layout.addView(composeView, FrameLayout.LayoutParams(
