@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.Size
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.AspectRatio
@@ -28,6 +29,10 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.ComposeView
 import com.example.phl.R
 import com.example.phl.databinding.ActivityReadingTestBinding
 import com.example.phl.utils.PermissionManager
@@ -77,6 +82,11 @@ class ReadingTestActivity : AppCompatActivity() {
     private enum class Phase { INSTRUCTIONS, WAITING_FACE, RUNNING, RESULTS }
 
     private lateinit var binding: ActivityReadingTestBinding
+
+    // Pre-game instruction overlay (same system as the Unity games): a
+    // ComposeView added on top of the activity content, dismissed when the
+    // user taps "Let's Begin!".
+    private var instructionOverlayView: ComposeView? = null
 
     private var phase = Phase.INSTRUCTIONS
 
@@ -135,26 +145,49 @@ class ReadingTestActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityReadingTestBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        hideStatusBar()
         // The page itself is drawn by ReadingTestView: black on white, the
-        // standard reading pairing, and easy to watch in the recording. The
-        // instructions-page preview sits on the dark panel, so it is
-        // inverted.
+        // standard reading pairing, and easy to watch in the recording.
+        // (The instructions-page preview — inverted, on the dark panel —
+        // lives in ReadingInstructionOverlay.)
         binding.readingTestView.lines = ReadingTestText.LINES
         binding.readingTestView.textColor = READING_TEXT_COLOR
-        binding.readingPreview.lines = ReadingTestText.LINES
-        binding.readingPreview.textColor = Color.WHITE
         cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
-        // Back to the game select screen (same as the Game 5 overlay).
-        binding.backArrow.setOnClickListener { finish() }
-        binding.startButton.setOnClickListener { startTest() }
+        showInstructionOverlay()
+
         binding.doneButton.setOnClickListener { endReading(reachedTimeLimit = false) }
         binding.openVideoButton.setOnClickListener { videoFile?.let { openVideo(it) } }
         binding.backButton.setOnClickListener { finish() }
     }
 
+    /** Adds the instruction overlay on top of the test content. */
+    private fun showInstructionOverlay() {
+        val overlay = ComposeView(this).apply {
+            setContent {
+                ReadingInstructionOverlay(
+                    onBack = { finish() },
+                    onBegin = {
+                        instructionOverlayView?.visibility = View.GONE
+                        startTest()
+                    }
+                )
+            }
+        }
+        instructionOverlayView = overlay
+        findViewById<ViewGroup>(android.R.id.content).addView(
+            overlay,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
     override fun onResume() {
         super.onResume()
+        // The system can restore the bars when we return from the background.
+        hideStatusBar()
         if (phase != Phase.WAITING_FACE && phase != Phase.RUNNING) return
         // If the camera or microphone permission was revoked while we were
         // away, the test cannot continue: tear it down and go back to the
@@ -332,7 +365,7 @@ class ReadingTestActivity : AppCompatActivity() {
         hitTimeLimit = false
         recordingFailed = false
         phase = Phase.WAITING_FACE
-        binding.instructionsPanel.visibility = View.GONE
+        instructionOverlayView?.visibility = View.GONE
         binding.waitOverlay.visibility = View.VISIBLE
         binding.debugPreviewFrame.visibility = View.VISIBLE
         mainHandler.postDelayed(tickRunnable, TICK_MS)
@@ -616,7 +649,7 @@ class ReadingTestActivity : AppCompatActivity() {
         binding.waitOverlay.visibility = View.GONE
         binding.debugPreviewFrame.visibility = View.GONE
         binding.resultsPanel.visibility = View.GONE
-        binding.instructionsPanel.visibility = View.VISIBLE
+        showInstructionOverlay()
         binding.readingTestView.visibility = View.INVISIBLE
     }
 
@@ -718,6 +751,20 @@ class ReadingTestActivity : AppCompatActivity() {
     private fun formatDuration(ms: Long): String {
         val totalSeconds = (ms + 999L) / 1000L
         return String.format(Locale.US, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    }
+
+    /**
+     * Hides the status and navigation bars and lets the layout use the full
+     * height, matching the fullscreen Unity tests (whose system bars never
+     * show). A swipe from the edge brings a bar back transiently.
+     */
+    private fun hideStatusBar() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, binding.root).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     companion object {

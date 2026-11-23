@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Draws the eye tracking test: a dot that moves across the screen along the
@@ -55,6 +56,23 @@ class EyeTrackingView @JvmOverloads constructor(
             targetPaint.color = value
             invalidate()
         }
+
+    /**
+     * Opacity of the guide path (0f..1f); the path itself is white. The
+     * instruction-screen preview raises this to 1f so the shape is clearly
+     * visible; the live test keeps it faint so the target stands out.
+     */
+    var guideAlpha: Float = DEFAULT_GUIDE_ALPHA
+        set(value) {
+            field = value
+            pathPaint.alpha = (value.coerceIn(0f, 1f) * 255f).roundToInt()
+            invalidate()
+        }
+
+    companion object {
+        /** Default guide opacity: a faint hint of the constant path. */
+        const val DEFAULT_GUIDE_ALPHA = 48f / 255f
+    }
 
     private var durationMs: Long = 0L
     private var progress: Float = 0f
@@ -113,12 +131,28 @@ class EyeTrackingView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * Rebuilds the guide path in pixel space. The path must be mapped onto
+     * the screen here (not via a [Canvas.scale] transform in [onDraw]):
+     * canvas transforms scale the paint's stroke width too, which would
+     * turn the faint guide into a solid blob covering the whole view.
+     */
     private fun rebuildGuidePath() {
         guidePath.reset()
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return // onSizeChanged rebuilds once sized
+
+        val padX = w * marginFraction
+        val padY = h * marginFraction
+        val innerW = w - 2f * padX
+        val innerH = h - 2f * padY
         val samples = 240
         for (i in 0..samples) {
             val p = pattern.position(i.toFloat() / samples)
-            if (i == 0) guidePath.moveTo(p.x, p.y) else guidePath.lineTo(p.x, p.y)
+            val x = padX + p.x * innerW
+            val y = padY + p.y * innerH
+            if (i == 0) guidePath.moveTo(x, y) else guidePath.lineTo(x, y)
         }
     }
 
@@ -137,12 +171,8 @@ class EyeTrackingView @JvmOverloads constructor(
         val padX = w * marginFraction
         val padY = h * marginFraction
 
-        // Faint guide of the constant path.
-        canvas.save()
-        canvas.translate(padX, padY)
-        canvas.scale(w - 2f * padX, h - 2f * padY)
+        // Faint guide of the constant path (already in pixel space).
         canvas.drawPath(guidePath, pathPaint)
-        canvas.restore()
 
         if (state != State.IDLE) {
             val p = pattern.position(progress)

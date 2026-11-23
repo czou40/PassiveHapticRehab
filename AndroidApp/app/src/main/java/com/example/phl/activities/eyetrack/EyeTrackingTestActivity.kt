@@ -11,7 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.Size
 import android.view.View
-import android.widget.RadioGroup
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.AspectRatio
@@ -21,10 +21,15 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
+
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.ComposeView
 import com.example.phl.R
 import com.example.phl.databinding.ActivityEyeTrackingTestBinding
 import com.example.phl.utils.PermissionManager
@@ -63,6 +68,11 @@ class EyeTrackingTestActivity : AppCompatActivity() {
     private enum class Phase { INSTRUCTIONS, WAITING_FACE, RUNNING, RESULTS }
 
     private lateinit var binding: ActivityEyeTrackingTestBinding
+
+    // Pre-game instruction overlay (same system as the Unity games): a
+    // ComposeView added on top of the activity content, dismissed when the
+    // user taps "Let's Begin!".
+    private var instructionOverlayView: ComposeView? = null
 
     private var phase = Phase.INSTRUCTIONS
     private var selectedPattern = EyeTrackingPattern.CIRCLE
@@ -110,6 +120,7 @@ class EyeTrackingTestActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityEyeTrackingTestBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        hideStatusBar()
         // The tracking screen uses the app's baseline teal (same as the
         // game list); a white dot stands out on it. The instructions-page
         // preview stays on black.
@@ -117,34 +128,48 @@ class EyeTrackingTestActivity : AppCompatActivity() {
         binding.eyeTrackingView.targetColor = Color.WHITE
         cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
-        binding.patternGroup.setOnCheckedChangeListener { _, checkedId ->
-            selectedPattern = when (checkedId) {
-                R.id.pattern_figure_eight -> EyeTrackingPattern.FIGURE_EIGHT
-                R.id.pattern_square -> EyeTrackingPattern.SQUARE
-                R.id.pattern_zig_zag -> EyeTrackingPattern.ZIG_ZAG
-                else -> EyeTrackingPattern.CIRCLE
-            }
-            // Live preview of the chosen path on the dark panel.
-            binding.patternPreview.pattern = selectedPattern
-        }
+        showInstructionOverlay()
 
-        binding.durationGroup.setOnCheckedChangeListener { _, checkedId ->
-            durationMs = when (checkedId) {
-                R.id.duration_15 -> 15_000L
-                R.id.duration_60 -> 60_000L
-                else -> DEFAULT_DURATION_MS
-            }
-        }
-
-        // Back to the game select screen (same as the Game 5 overlay).
-        binding.backArrow.setOnClickListener { finish() }
-        binding.startButton.setOnClickListener { startTest() }
         binding.openVideoButton.setOnClickListener { videoFile?.let { openVideo(it) } }
         binding.backButton.setOnClickListener { finish() }
     }
 
+    /** Adds the instruction overlay on top of the test content. */
+    private fun showInstructionOverlay() {
+        // The game view stays visible behind the overlay: its teal
+        // background makes the 50%-black left panel read as a 50%-darker
+        // teal, but the idle guide is hidden so it does not ghost behind
+        // the preview's own line.
+        binding.eyeTrackingView.guideAlpha = 0f
+        val overlay = ComposeView(this).apply {
+            setContent {
+                EyeTrackingInstructionOverlay(
+                    onBack = { finish() },
+                    onBegin = { pattern, ms ->
+                        selectedPattern = pattern
+                        durationMs = ms
+                        instructionOverlayView?.visibility = View.GONE
+                        binding.eyeTrackingView.guideAlpha =
+                            EyeTrackingView.DEFAULT_GUIDE_ALPHA
+                        startTest()
+                    }
+                )
+            }
+        }
+        instructionOverlayView = overlay
+        findViewById<ViewGroup>(android.R.id.content).addView(
+            overlay,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
     override fun onResume() {
         super.onResume()
+        // The system can restore the bars when we return from the background.
+        hideStatusBar()
         // If the camera permission was revoked while we were away, the test
         // cannot continue: tear it down and go back to the instructions.
         if (phase == Phase.WAITING_FACE || phase == Phase.RUNNING) {
@@ -300,7 +325,7 @@ class EyeTrackingTestActivity : AppCompatActivity() {
         faceLostSince = 0L
         pausedMs = 0L
         phase = Phase.WAITING_FACE
-        binding.instructionsPanel.visibility = View.GONE
+        instructionOverlayView?.visibility = View.GONE
         binding.waitOverlay.visibility = View.VISIBLE
         binding.debugPreviewFrame.visibility = View.VISIBLE
         mainHandler.postDelayed(tickRunnable, TICK_MS)
@@ -562,7 +587,7 @@ class EyeTrackingTestActivity : AppCompatActivity() {
         binding.waitOverlay.visibility = View.GONE
         binding.debugPreviewFrame.visibility = View.GONE
         binding.resultsPanel.visibility = View.GONE
-        binding.instructionsPanel.visibility = View.VISIBLE
+        showInstructionOverlay()
     }
 
     // ------------------------------------------------------------------
@@ -659,6 +684,20 @@ class EyeTrackingTestActivity : AppCompatActivity() {
     private fun formatRemaining(ms: Long): String {
         val totalSeconds = (ms + 999L) / 1000L
         return String.format(Locale.US, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    }
+
+    /**
+     * Hides the status and navigation bars and lets the layout use the full
+     * height, matching the fullscreen Unity tests (whose system bars never
+     * show). A swipe from the edge brings a bar back transiently.
+     */
+    private fun hideStatusBar() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, binding.root).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     companion object {
