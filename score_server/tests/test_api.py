@@ -330,3 +330,280 @@ def test_read_token_disabled(env):
     assert client.get("/v1/patients", headers=auth(read_token)).status_code == 403
     assert db.set_read_token_disabled(token_id, False)
     assert client.get("/v1/patients", headers=auth(read_token)).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Media (recorded video) uploads
+# ---------------------------------------------------------------------------
+
+import hashlib
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def upload_file(name: str = "rec.mp4", size: int = 200,
+                content_type: str = "video/mp4", data: bytes | None = None) -> dict:
+    if data is None:
+        pattern = bytes((i * 31 + 7) % 256 for i in range(256))
+        data = (pattern * (size // 256 + 1))[:size]
+    return {
+        "name": name,
+        "sizeBytes": len(data),
+        "sha256": _sha(data),
+        "contentType": content_type,
+        "_body": data,  # test helper only; stripped by init_body
+    }
+
+
+def init_body(patient_id: str, files: list[dict], session_id: str | None = None,
+              test_type: str = "EyeTracking", api_version: int = 1) -> tuple[dict, list[bytes]]:
+    bodies = [f.pop("_body") for f in files]
+    body = {
+        "apiVersion": api_version,
+        "patientId": patient_id,
+        "sessionId": session_id or str(uuid.uuid4()),
+        "testType": test_type,
+        "deviceModel": "Pixel 8",
+        "appVersion": "0.1.0",
+        "metadata": {"pattern": "circle", "plannedDurationSeconds": 30,
+                     "startTime": 1000, "endTime": 31000, "facePresentPct": 97.0},
+        "files": files,
+    }
+    return body, bodies
+
+
+def upload_all(client, token: str, upload_id: str, chunk_size: int, bodies: list[bytes]):
+    """PUT every chunk of every file. Returns the list of chunk (idx, file, n)."""
+    sent = []
+    for file_idx, body in enumerate(bodies):
+        for i in range(0, max(len(body), 1), chunk_size):
+            chunk = body[i:i + chunk_size]
+            r = client.put(
+                f"/v1/uploads/{upload_id}/files/{file_idx}/chunks/{i // chunk_size}",
+                content=chunk, headers=auth(token),
+            )
+            assert r.status_code == 200, r.text
+            sent.append((file_idx, i // chunk_size))
+    return sent
+
+
+def test_upload_full_roundtrip(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    patient_id, token = db.create_patient("media patient")
+
+    video = upload_file(size=20 * 1024 * 1024 + 123)          # > 2 chunks
+    csv = upload_file(name="rec.face.csv", size=512,
+                      content_type="text/csv")
+    body, bodies = init_body(patient_id, [video, csv])
+
+    r = client.post("/v1/uploads/init", json=body, headers=auth(token))
+    assert r.status_code == 200, r.text
+    init = r.json()
+    assert init["finalized"] is False and init["resumed"] is False
+    assert init["chunkSize"] == 8 * 1024 * 1024
+
+    upload_all(client, token, init["uploadId"], init["chunkSize"], bodies)
+
+    r = client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(token))
+    assert r.status_code == 200, r.text
+    session = r.json()["session"]
+    assert session["test_type"] == "EyeTracking"
+    assert session["metadata"]["pattern"] == "circle"
+    assert [f["name"] for f in session["files"]] == ["rec.mp4", "rec.face.csv"]
+
+    # files landed on disk under the media root
+    files_on_disk = sorted(
+        p.name for p in (tmp_path / "media" / patient_id / body["sessionId"]).iterdir()
+    )
+    assert files_on_disk == ["rec.face.csv", "rec.mp4"]
+    stored = (tmp_path / "media" / patient_id / body["sessionId"] / "rec.mp4").read_bytes()
+    assert _sha(stored) == video["sha256"]
+    # no .partial leftovers
+    assert not (tmp_path / "media" / patient_id / body["sessionId"] / ".partial").exists()
+
+    # re-init for the same session reports finalized (resume-after-sync path)
+    body2, _ = init_body(patient_id, [upload_file()], session_id=body["sessionId"])
+    r2 = client.post("/v1/uploads/init", json=body2, headers=auth(token))
+    assert r2.json()["finalized"] is True
+    assert r2.json()["uploadId"] == init["uploadId"]
+
+    # finalize twice is a no-op
+    r3 = client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(token))
+    assert r3.status_code == 200
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) c FROM media_sessions").fetchone()["c"] == 1
+
+
+def test_upload_incomplete_finalize_422(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    _, token = db.create_patient()
+
+    video = upload_file(size=10 * 1024 * 1024)  # 2 chunks
+    patient_id, token = db.create_patient()
+    body, bodies = init_body(patient_id, [video])
+
+    init = client.post("/v1/uploads/init", json=body, headers=auth(token)).json()
+    # upload only the first chunk
+    client.put(
+        f"/v1/uploads/{init['uploadId']}/files/0/chunks/0",
+        content=bodies[0][:8 * 1024 * 1024], headers=auth(token),
+    )
+    r = client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(token))
+    assert r.status_code == 422
+    assert "incomplete" in r.json()["error"]
+    # still open: resuming after re-PUTting chunk 1 succeeds
+    client.put(
+        f"/v1/uploads/{init['uploadId']}/files/0/chunks/1",
+        content=bodies[0][8 * 1024 * 1024:], headers=auth(token),
+    )
+    r = client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(token))
+    assert r.status_code == 200, r.text
+
+
+def test_upload_sha_mismatch_422(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    patient_id, token = db.create_patient()
+
+    video = upload_file(size=1000)
+    body, bodies = init_body(patient_id, [video])
+    init = client.post("/v1/uploads/init", json=body, headers=auth(token)).json()
+    # corrupt one byte of the chunk
+    client.put(
+        f"/v1/uploads/{init['uploadId']}/files/0/chunks/0",
+        content=bytes([bodies[0][0] ^ 0xFF]) + bodies[0][1:], headers=auth(token),
+    )
+    r = client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(token))
+    assert r.status_code == 422
+    assert "sha256 mismatch" in r.json()["error"]
+
+
+def test_upload_auth_and_ownership(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    patient_id, token = db.create_patient()
+    other_id, other_token = db.create_patient()
+
+    body, bodies = init_body(patient_id, [upload_file(size=100)])
+    assert client.post("/v1/uploads/init", json=body).status_code == 401
+    r = client.post("/v1/uploads/init", json=body, headers=auth(other_token))
+    assert r.status_code == 403  # token valid, wrong patientId in the body
+
+    init = client.post("/v1/uploads/init", json=body, headers=auth(token)).json()
+    # a different patient cannot touch the upload
+    r = client.put(
+        f"/v1/uploads/{init['uploadId']}/files/0/chunks/0",
+        content=b"nope", headers=auth(other_token),
+    )
+    assert r.status_code == 404
+    r = client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(other_token))
+    assert r.status_code == 404
+
+
+def test_upload_bad_names_and_limits_rejected(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    patient_id, token = db.create_patient()
+
+    for bad_name in ("../etc/passwd", "a/b.mp4", ".hidden", "sp ace.mp4"):
+        f = upload_file(size=10)
+        f["name"] = bad_name
+        body, _ = init_body(patient_id, [f])
+        r = client.post("/v1/uploads/init", json=body, headers=auth(token))
+        assert r.status_code == 422, (bad_name, r.text)
+
+    # oversized single file
+    f = upload_file(size=10)
+    f["sizeBytes"] = 2 * 1024 * 1024 * 1024
+    body, _ = init_body(patient_id, [f])
+    assert client.post("/v1/uploads/init", json=body, headers=auth(token)).status_code == 422
+
+
+def test_upload_chunk_out_of_bounds(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    patient_id, token = db.create_patient()
+    body, bodies = init_body(patient_id, [upload_file(size=100)])
+    init = client.post("/v1/uploads/init", json=body, headers=auth(token)).json()
+    # chunk past EOF
+    r = client.put(
+        f"/v1/uploads/{init['uploadId']}/files/0/chunks/99",
+        content=b"x", headers=auth(token),
+    )
+    assert r.status_code == 400
+    # unknown file index
+    r = client.put(
+        f"/v1/uploads/{init['uploadId']}/files/7/chunks/0",
+        content=b"x", headers=auth(token),
+    )
+    assert r.status_code == 404
+
+
+def test_media_read_api_and_streaming(tmp_path):
+    config = Config(tmp_path / "t.db", tmp_path / "media")
+    client = TestClient(create_app(config))
+    db = Database(config.db_path)
+    patient_id, token = db.create_patient()
+    read_token = db.create_read_token()
+
+    body, bodies = init_body(
+        patient_id, [upload_file(size=300, data=bytes((i * 7) % 256 for i in range(300)))]
+    )
+    init = client.post("/v1/uploads/init", json=body, headers=auth(token)).json()
+    upload_all(client, token, init["uploadId"], init["chunkSize"], bodies)
+    client.post(f"/v1/uploads/{init['uploadId']}/finalize", headers=auth(token))
+    sid = body["sessionId"]
+
+    # read API requires the READ token, not the patient token
+    assert client.get(f"/v1/patients/{patient_id}/media").status_code == 401
+    assert client.get(f"/v1/patients/{patient_id}/media", headers=auth(token)).status_code == 401
+    r = client.get(f"/v1/patients/{patient_id}/media", headers=auth(read_token))
+    assert r.status_code == 200
+    data = r.json()
+    assert data["count"] == 1
+    s = data["sessions"][0]
+    assert s["session_id"] == sid
+    assert s["metadata"]["facePresentPct"] == 97.0
+    assert s["files"][0]["name"] == "rec.mp4"
+
+    # full download (token via query, as a <video> tag would send it)
+    r = client.get(
+        f"/v1/patients/{patient_id}/media/{sid}/files/0?token={read_token}"
+    )
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("video/mp4")
+    assert len(r.content) == 300
+
+    # range request: what the browser <video> probe sends
+    r = client.get(
+        f"/v1/patients/{patient_id}/media/{sid}/files/0?token={read_token}",
+        headers={"Range": "bytes=100-199"},
+    )
+    assert r.status_code == 206
+    assert r.headers["content-range"] == "bytes 100-199/300"
+    assert len(r.content) == 100
+
+    r = client.get(
+        f"/v1/patients/{patient_id}/media/{sid}/files/0?token={read_token}",
+        headers={"Range": "bytes=250-"},
+    )
+    assert r.status_code == 206
+    assert r.headers["content-range"] == "bytes 250-299/300"
+    assert r.content == bytes((i * 7) % 256 for i in range(250, 300))
+
+    # unknown file index / session
+    assert client.get(
+        f"/v1/patients/{patient_id}/media/{sid}/files/9?token={read_token}"
+    ).status_code == 404
+    assert client.get(
+        f"/v1/patients/{patient_id}/media/{str(uuid.uuid4())}/files/0?token={read_token}"
+    ).status_code == 404

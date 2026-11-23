@@ -26,6 +26,8 @@ import com.example.phl.data.unity.Game5FingerTapResultDao
 import com.example.phl.data.unity.RawScoreRecord
 import com.example.phl.data.unity.RawScoreRecordDao
 import com.example.phl.data.unity.ShoulderExtensionFlexionResult
+import com.example.phl.data.video.VideoSessionDao
+import com.example.phl.data.video.VideoSessionRecord
 import java.util.UUID
 
 @Database(
@@ -38,9 +40,10 @@ import java.util.UUID
         MasTestRaw::class,
         ShoulderExtensionFlexionResult::class,
         Game5FingerTapResult::class,
-        RawScoreRecord::class
+        RawScoreRecord::class,
+        VideoSessionRecord::class
     ],
-    version = 14
+    version = 15
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -53,6 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun shoulderExtensionFlexionResultDao(): ShoulderExtensionFlexionResultDao
     abstract fun game5FingerTapResultDao(): Game5FingerTapResultDao
     abstract fun rawScoreRecordDao(): RawScoreRecordDao
+    abstract fun videoSessionDao(): VideoSessionDao
 
     companion object {
         // SCORE-DB §7: explicit migrations only. The destructive fallback is
@@ -120,6 +124,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_14_15 = object : Migration(14, 15) {
+            // Video sync: recorded eye-tracking/reading sessions waiting for
+            // the score server's media store.
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `video_sessions` (" +
+                        "`sessionId` TEXT NOT NULL, " +
+                        "`testType` TEXT NOT NULL, " +
+                        "`videoPath` TEXT NOT NULL, " +
+                        "`faceLogPath` TEXT, " +
+                        "`fileSizeBytes` INTEGER NOT NULL, " +
+                        "`startTime` INTEGER NOT NULL, " +
+                        "`endTime` INTEGER NOT NULL, " +
+                        "`metadataJson` TEXT NOT NULL, " +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`synced` INTEGER NOT NULL DEFAULT 0, " +
+                        "`syncTimestamp` INTEGER NOT NULL DEFAULT 0, " +
+                        "`localDeleted` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_video_sessions_sessionId` " +
+                        "ON `video_sessions` (`sessionId`)"
+                )
+            }
+        }
+
         internal val MIGRATION_12_13 = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -147,7 +177,7 @@ abstract class AppDatabase : RoomDatabase() {
                     builder.fallbackToDestructiveMigration()
                 } else {
                     builder
-                }.addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build()
+                }.addMigrations(MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build()
             }
             return db!!
         }

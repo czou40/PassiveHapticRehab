@@ -7,6 +7,7 @@ import com.example.phl.sync.SyncConfig
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,10 +88,13 @@ class ScoreSyncPayloadTest {
         assertTrue(encoded != secret)
         assertEquals(secret, SyncConfig.decodeForTest(encoded))
 
-        // The shipped placeholder decodes to the documented marker.
-        assertEquals(
-            "phr_REPLACE_WITH_REAL_CLI_TOKEN",
-            SyncConfig.token
-        )
+        // The shipped obfuscated token decodes to something non-trivial, and
+        // the decoded plaintext does not appear verbatim in the source file
+        // (the obfuscation hides it). The test working directory is the app
+        // module, so the path is relative to it.
+        val token = SyncConfig.token
+        assertTrue(token.length >= 16)
+        val source = java.io.File("src/main/java/com/example/phl/sync/SyncConfig.kt").readText()
+        assertFalse("decoded token must not appear verbatim in source", source.contains(token))
     }
 }

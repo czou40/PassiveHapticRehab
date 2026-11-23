@@ -3,6 +3,7 @@ package com.example.phl
 import android.app.Application
 import android.util.Log
 import com.example.phl.sync.ScoreSyncScheduler
+import com.example.phl.sync.VideoSyncScheduler
 
 class PhlApplication : Application() {
     override fun onCreate() {
@@ -12,5 +13,7 @@ class PhlApplication : Application() {
         // after-game one-shot and the next launch will reschedule.
         runCatching { ScoreSyncScheduler.schedulePeriodic(this) }
             .onFailure { Log.w("PhlApplication", "Could not schedule score sync: ${it.message}") }
+        runCatching { VideoSyncScheduler.schedulePeriodic(this) }
+            .onFailure { Log.w("PhlApplication", "Could not schedule video sync: ${it.message}") }
     }
 }

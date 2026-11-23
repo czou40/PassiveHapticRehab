@@ -14,6 +14,7 @@ def main(argv: list[str] | None = None) -> int:
         description="PHL score sync server (SCORE-DB §6).",
     )
     parser.add_argument("--db", help="SQLite DB path (default: $SCORE_DB_PATH or score_server/data/scores.db)")
+    parser.add_argument("--media-root", help="recorded-video storage root (default: $SCORE_MEDIA_PATH or score_server/data/media)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="run the HTTP server")
@@ -43,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("token_id", type=int)
 
     args = parser.parse_args(argv)
-    config = Config(args.db)
+    config = Config(args.db, args.media_root)
     db = Database(config.db_path)
     db.init()
 
@@ -55,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         app = create_app(config)
         print(f"score-server v{__version__} (apiVersion {SUPPORTED_API_VERSION})")
         print(f"  db:      {config.db_path}")
+        print(f"  media:   {config.media_root}")
         print(f"  web ui:  http://{args.host}:{args.port}/")
         print(f"  mapped games: Game1, Game5")
         uvicorn.run(app, host=args.host, port=args.port, log_level="info")

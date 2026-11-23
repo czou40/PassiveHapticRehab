@@ -34,7 +34,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.platform.ComposeView
 import com.example.phl.R
+import com.example.phl.data.AppDatabase
+import com.example.phl.data.video.FaceLog
+import com.example.phl.data.video.VideoSessionMetadata
+import com.example.phl.data.video.VideoSessionRecord
 import com.example.phl.databinding.ActivityReadingTestBinding
+import com.example.phl.sync.VideoSyncScheduler
 import com.example.phl.utils.PermissionManager
 import java.io.BufferedWriter
 import java.io.File
@@ -44,7 +49,10 @@ import java.text.SimpleDateFormat
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 
 /**
  * Reading Test — the [EyeTrackingTestActivity] stimulus turned into a
@@ -75,7 +83,11 @@ import java.util.concurrent.Executors
  *    aligned.
  *
  * Recordings are saved to `getExternalFilesDir(null)/reading_test/`, next to
- * (but not mixed in with) the moving-target videos.
+ * (but not mixed in with) the moving-target videos. When a run finishes with
+ * a valid recording, a [VideoSessionRecord] is saved and the recording is
+ * queued for upload to the score server's media store (see
+ * [com.example.phl.sync.VideoSyncWorker]) so the clinician can review the
+ * read-back; the local copies are kept.
  */
 class ReadingTestActivity : AppCompatActivity() {
 
@@ -106,6 +118,12 @@ class ReadingTestActivity : AppCompatActivity() {
     private var recordingFailed = false
     private var videoFile: File? = null
     private var faceLogFile: File? = null
+
+    // Per-run sync identity (media store, see [com.example.phl.sync.VideoSyncWorker]):
+    // the device mints the sessionId; start/end are epoch millis, UTC.
+    private var runSessionId: String? = null
+    private var runStartEpochMs = 0L
+    private var runEndEpochMs = 0L
 
     // Face tracking
     private var faceTracker: FaceTracker? = null
@@ -344,6 +362,9 @@ class ReadingTestActivity : AppCompatActivity() {
         val baseName = "ReadingTest_$stamp"
         videoFile = File(dir, "$baseName.mp4")
         faceLogFile = File(dir, "$baseName.face.csv")
+        runSessionId = UUID.randomUUID().toString()
+        runStartEpochMs = 0L
+        runEndEpochMs = 0L
 
         videoRecorder = Recorder.Builder()
             .setTargetVideoEncodingBitRate(VIDEO_BIT_RATE_BPS)
@@ -429,6 +450,7 @@ class ReadingTestActivity : AppCompatActivity() {
     /** Called once the face check confirms the face is in frame. */
     private fun beginRun() {
         phase = Phase.RUNNING
+        runStartEpochMs = System.currentTimeMillis()
         binding.waitOverlay.visibility = View.GONE
         // The page needs the whole screen; the preview would sit on top of it.
         binding.debugPreviewFrame.visibility = View.GONE
@@ -484,12 +506,72 @@ class ReadingTestActivity : AppCompatActivity() {
         stopCamera()
         closeFaceTracker()
         stopFaceLog()
+        runEndEpochMs = System.currentTimeMillis()
         binding.testTopBar.visibility = View.GONE
         binding.doneBar.visibility = View.GONE
         binding.faceChip.visibility = View.GONE
         binding.debugPreviewFrame.visibility = View.GONE
         binding.readingTestView.visibility = View.INVISIBLE
         showResults()
+        recordAndQueueVideoSync()
+    }
+
+    /**
+     * Saves a [VideoSessionRecord] for the finished run and queues the
+     * recording (+ face sidecar) for upload. Runs on a background thread:
+     * the face-CSV read and Room insert must not block the results panel.
+     * Local files are kept after sync — the server is a replica, not the
+     * source of truth.
+     */
+    private fun recordAndQueueVideoSync() {
+        val video = videoFile ?: return
+        val sessionId = runSessionId ?: return
+        val startMs = runStartEpochMs
+        val endMs = runEndEpochMs.coerceAtLeast(startMs)
+        val activeMs = this.activeMs
+        val backgroundMs = this.backgroundMs
+        if (!video.exists() || video.length() <= 0L) return
+        val faceLog = faceLogFile
+        val logExecutor = faceLogExecutor
+        Thread {
+            try {
+                // The face log's final writes/close run on faceLogExecutor
+                // (single-threaded, FIFO): park a barrier task so the last
+                // sample is flushed before we read the file.
+                try {
+                    logExecutor.submit { }.get(FACE_LOG_BARRIER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Face log barrier timed out; stats may miss the final samples")
+                }
+                val stats = FaceLog.readStats(faceLog)
+                val metadata = VideoSessionMetadata.json(
+                    testType = TEST_TYPE,
+                    videoFileName = video.name,
+                    videoSizeBytes = video.length(),
+                    startTime = startMs,
+                    durationSeconds = activeMs / 1000,
+                    pausedSeconds = backgroundMs / 1000,
+                    face = stats,
+                )
+                runBlocking {
+                    AppDatabase.getInstance(applicationContext).videoSessionDao().insert(
+                        VideoSessionRecord(
+                            sessionId = sessionId,
+                            testType = TEST_TYPE,
+                            videoPath = video.absolutePath,
+                            faceLogPath = faceLog?.absolutePath,
+                            fileSizeBytes = video.length(),
+                            startTime = startMs,
+                            endTime = endMs,
+                            metadataJson = metadata,
+                        )
+                    )
+                }
+                VideoSyncScheduler.triggerAfterTest(applicationContext)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to queue video sync", e)
+            }
+        }.start()
     }
 
     // ------------------------------------------------------------------
@@ -703,36 +785,8 @@ class ReadingTestActivity : AppCompatActivity() {
      * from while the recording was running, so the denominator is the
      * recording's own timeline.
      */
-    private fun facePresenceSummary(logFile: File?): String? {
-        val file = logFile ?: return null
-        if (!file.exists()) return null
-        return try {
-            var samples = 0
-            var present = 0
-            var lastElapsedMs = 0L
-            file.forEachLine { line ->
-                if (line.startsWith("elapsed_ms")) return@forEachLine
-                val parts = line.split(',')
-                if (parts.size != 2) return@forEachLine
-                val elapsed = parts[0].toLongOrNull() ?: return@forEachLine
-                samples += 1
-                if (parts[1].trim().equals("true", ignoreCase = true)) present += 1
-                lastElapsedMs = elapsed.coerceAtLeast(lastElapsedMs)
-            }
-            if (samples == 0) return null
-            val totalSeconds = lastElapsedMs / 1000.0
-            val presentSeconds = totalSeconds * present / samples
-            val pct = present * 100.0 / samples
-            String.format(
-                Locale.US,
-                "Face in frame for %.1fs of %.1fs of reading time (%.0f%%).",
-                presentSeconds, totalSeconds, pct
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not read face log", e)
-            null
-        }
-    }
+    private fun facePresenceSummary(logFile: File?): String? =
+        FaceLog.summary(logFile, "reading time")
 
     private fun openVideo(file: File) {
         val uri = FileProvider.getUriForFile(this, "$packageName.eyetracking.files", file)
@@ -769,7 +823,12 @@ class ReadingTestActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "ReadingTest"
-        private const val VIDEO_BIT_RATE_BPS = 8_000_000
+        private const val TEST_TYPE = "ReadingTest"
+        // 4 Mbps: the recording (video + speech) is uploaded whole to the
+        // score server, so halving the old 8 Mbps caps a 5-minute run at
+        // ~150 MB instead of ~300 MB.
+        private const val VIDEO_BIT_RATE_BPS = 4_000_000
+        private const val FACE_LOG_BARRIER_TIMEOUT_MS = 2_000L
         // Safety cap only: the run normally ends on "Done reading".
         private const val MAX_READING_MS = 5 * 60_000L
         // Small analysis frames are enough for a face-presence check.
