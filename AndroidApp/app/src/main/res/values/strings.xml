@@ -214,4 +214,17 @@
 
     <!-- Reading test -->
     <string name="title_activity_reading_test">Reading Test</string>
+
+    <!-- Finger Tapping Rhythm -->
+    <string name="title_activity_finger_tapping_rhythm">Finger Tapping Rhythm</string>
+    <string name="rhythm_hand_guidance_desc">Hint showing how to hold your hand towards the camera</string>
+    <string name="rhythm_cue_tap">Tap to your thumb</string>
+    <string name="rhythm_cue_open">Open wide</string>
+    <string name="rhythm_cue_tap_desc">Finger tapped to the thumb</string>
+    <string name="rhythm_cue_open_desc">Open hand with fingers spread</string>
+    <string name="rhythm_start">Start</string>
+    <string name="rhythm_show_hand">Show your hand to the camera</string>
+    <string name="rhythm_show_hand_body">Hold your hand up in front of the camera, palm towards the screen, so the camera can see all your fingers.</string>
+    <string name="rhythm_results_headline">Test complete</string>
+    <string name="rhythm_play_again">Play again</string>
 </resources>

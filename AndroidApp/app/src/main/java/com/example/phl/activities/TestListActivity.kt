@@ -54,6 +54,7 @@ import com.example.phl.R
 
 import com.example.phl.activities.eyetrack.EyeTrackingTestActivity
 import com.example.phl.activities.eyetrack.ReadingTestActivity
+import com.example.phl.activities.rhythm.FingerTappingRhythmActivity
 import com.example.phl.activities.ui.theme.PHLTheme
 import com.example.phl.utils.UnityAPI
 
@@ -642,6 +643,13 @@ fun PreviewUpperLimbTestsScreen() {
             R.drawable.reading_test_icon,
             UnityAPI.Scene.None,
             { ctx -> ctx.startActivity(Intent(ctx, ReadingTestActivity::class.java)) }
+        ),
+        Test(
+            "Finger Tapping - Rhythm",
+            "Tap and open each finger in time as the icons reach the centerline",
+            R.drawable.finger_tapping_2_icon,
+            UnityAPI.Scene.None,
+            { ctx -> ctx.startActivity(Intent(ctx, FingerTappingRhythmActivity::class.java)) }
         ),
     )
 

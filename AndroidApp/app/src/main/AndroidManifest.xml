@@ -127,6 +127,12 @@
             android:label="@string/title_activity_reading_test"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.PHL.NoActionBar" />
+        <activity
+            android:name=".activities.rhythm.FingerTappingRhythmActivity"
+            android:exported="false"
+            android:label="@string/title_activity_finger_tapping_rhythm"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.PHL.NoActionBar" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
