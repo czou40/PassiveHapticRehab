@@ -11,4 +11,7 @@
     <external-files-path
         name="reading_test"
         path="reading_test/" />
+    <external-files-path
+        name="finger_nose"
+        path="finger_nose/" />
 </paths>

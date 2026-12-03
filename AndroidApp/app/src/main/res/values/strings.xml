@@ -184,7 +184,7 @@
     <!-- Onboarding phase 2: welcome / computer-vision page -->
     <string name="setup_welcome_title">Welcome to Passive Haptic Rehab!</string>
     <string name="setup_welcome_sub">This app uses on-device computer vision. The tablet\'s camera looks at your movements to control the games.</string>
-    <string name="setup_welcome_note">All processing happens on this device, and video is not recorded or shared.</string>
+    <string name="setup_welcome_note">All processing happens on this device. Depending on the game, video will be recorded and shared with your doctor.</string>
     <string name="setup_welcome_button">Get Started</string>
 
     <!-- Game 5 progress (end-of-game) screen -->
@@ -217,6 +217,7 @@
 
     <!-- Finger Tapping Rhythm -->
     <string name="title_activity_finger_tapping_rhythm">Finger Tapping Rhythm</string>
+    <string name="title_activity_finger_nose">Finger-to-Nose</string>
     <string name="rhythm_hand_guidance_desc">Hint showing how to hold your hand towards the camera</string>
     <string name="rhythm_cue_tap">Tap to your thumb</string>
     <string name="rhythm_cue_open">Open wide</string>

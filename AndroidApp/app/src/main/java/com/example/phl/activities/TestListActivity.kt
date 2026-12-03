@@ -55,6 +55,7 @@ import com.example.phl.R
 import com.example.phl.activities.eyetrack.EyeTrackingTestActivity
 import com.example.phl.activities.eyetrack.ReadingTestActivity
 import com.example.phl.activities.rhythm.FingerTappingRhythmActivity
+import com.example.phl.activities.fingernose.FingerNoseTestActivity
 import com.example.phl.activities.ui.theme.PHLTheme
 import com.example.phl.utils.UnityAPI
 
@@ -650,6 +651,13 @@ fun PreviewUpperLimbTestsScreen() {
             R.drawable.finger_tapping_2_icon,
             UnityAPI.Scene.None,
             { ctx -> ctx.startActivity(Intent(ctx, FingerTappingRhythmActivity::class.java)) }
+        ),
+        Test(
+            "Finger-to-Nose",
+            "Touch your nose, then tap a moving target on the screen, alternating hands",
+            R.drawable.finger_to_nose_icon_compressed,
+            UnityAPI.Scene.None,
+            { ctx -> ctx.startActivity(Intent(ctx, FingerNoseTestActivity::class.java)) }
         ),
     )
 
