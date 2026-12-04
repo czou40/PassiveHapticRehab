@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -199,7 +200,11 @@ private fun CuePreview() {
                     lineTo(c.x - r * 0.08f, c.y + r * 0.28f)
                     lineTo(c.x + r * 0.38f, c.y - r * 0.30f)
                 }
-                drawPath(path = tick, color = Color(0xFFFFF3D6))
+                drawPath(
+                    path = tick,
+                    color = Color(0xFFFFF3D6),
+                    style = Stroke(width = 8f, cap = StrokeCap.Round),
+                )
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(

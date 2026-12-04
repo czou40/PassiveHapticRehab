@@ -15,7 +15,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.AspectRatio
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -726,16 +727,24 @@ class FingerNoseTestActivity : AppCompatActivity(),
             val rotation = binding.previewView.display?.rotation
                 ?: android.view.Surface.ROTATION_0
 
-            // 4:3 keeps the preview and the landmark overlay in step and is
-            // closest to the models (same choice as the other games).
+            // Preview, video and analysis MUST agree on one aspect ratio here:
+            // the landmark overlay maps normalised analysis coordinates onto
+            // the preview, which is only valid if all three show the same
+            // field of view. Left to itself the preview follows VideoCapture's
+            // 16:9 while ImageAnalysis falls back to 4:3 (a narrower field of
+            // view), and the skeleton is then drawn at the wrong scale.
+            val sixteenNine = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                .build()
+
             preview = Preview.Builder()
-                .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                .setResolutionSelector(sixteenNine)
                 .setTargetRotation(rotation)
                 .build()
                 .also { it.setSurfaceProvider(binding.previewView.surfaceProvider) }
 
             imageAnalyzer = ImageAnalysis.Builder()
-                .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                .setResolutionSelector(sixteenNine)
                 .setTargetRotation(rotation)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -745,7 +754,9 @@ class FingerNoseTestActivity : AppCompatActivity(),
                 }
 
             val recorder = videoRecorder ?: throw IllegalStateException("No recorder prepared")
-            videoCapture = VideoCapture.withOutput(recorder)
+            videoCapture = VideoCapture.Builder(recorder)
+                .setResolutionSelector(sixteenNine)
+                .build()
             camera = provider.bindToLifecycle(
                 this, selector, videoCapture, imageAnalyzer, preview,
             )

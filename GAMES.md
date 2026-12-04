@@ -224,6 +224,15 @@ pre-game overlay (FingerNoseInstructionOverlay)
 - **Preview**: the rhythm game's 320×240 corner preview, but with
   `FingerNoseOverlayView` — hand skeleton plus nose/eye marks and the
   nose→fingertip line, which turns green inside the threshold.
+- **Aspect ratio gotcha (do not "tidy" this)**: `Preview`, `VideoCapture`
+  and `ImageAnalysis` are all pinned to **16:9** with a shared
+  `ResolutionSelector`, and `PreviewView` uses `scaleType="fillStart"` to
+  match the overlay's `max()` scaling. The overlay maps normalised *analysis*
+  coordinates onto the preview, which is only valid when all three show the
+  same field of view. Left alone, `Preview` follows `VideoCapture`'s 16:9
+  while `ImageAnalysis` silently falls back to 4:3 (a narrower field of view),
+  and the skeleton is drawn offset — the hand appears ~15 % to one side. The
+  rhythm game never hits this because it has no `VideoCapture`.
 - **Results**: `FingerNoseResultsView` draws a top-down scatter of every tap
   relative to its target centre (dashed = visible edge, green = ideal radius),
   with per-hand mean offset, mean response time, on-target % and the observed
