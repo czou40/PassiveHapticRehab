@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -46,6 +47,13 @@ class FingerNoseGameView(context: Context?, attrs: AttributeSet?) : View(context
 
     /** 0 = fingertip far from the nose, 1 = touching. */
     private var noseProgress = 0f
+
+    /**
+     * A rectangle (in this view's coordinates) the target must not be drawn
+     * over — the camera preview in the bottom-end corner. Null until the
+     * activity has measured it.
+     */
+    private var avoidRect: RectF? = null
 
     /** Time until which the "nose touched" flash is drawn. */
     private var flashUntil = 0L
@@ -90,6 +98,11 @@ class FingerNoseGameView(context: Context?, attrs: AttributeSet?) : View(context
         invalidate()
     }
 
+    /** Keeps the target clear of the camera preview. Pass null for no exclusion. */
+    fun setAvoidRect(rect: RectF?) {
+        avoidRect = rect
+    }
+
     /** Moves the target to a fresh random spot inside the safe play area. */
     fun jumpToRandomTarget() {
         if (width <= 0 || height <= 0) return
@@ -99,10 +112,52 @@ class FingerNoseGameView(context: Context?, attrs: AttributeSet?) : View(context
         val minY = visibleRadiusPx + FingerNoseTuning.TARGET_TOP_INSET_DP * density
         val maxY = height - visibleRadiusPx - FingerNoseTuning.TARGET_BOTTOM_INSET_DP * density
         // Fall back to the middle if the safe area collapsed (very small view).
-        targetX = if (maxX > minX) minX + random.nextFloat() * (maxX - minX) else width / 2f
-        targetY = if (maxY > minY) minY + random.nextFloat() * (maxY - minY) else height / 2f
+        val loX = if (maxX > minX) minX else width / 2f
+        val hiX = if (maxX > minX) maxX else width / 2f
+        val loY = if (maxY > minY) minY else height / 2f
+        val hiY = if (maxY > minY) maxY else height / 2f
+
+        val avoid = avoidRect
+        if (avoid == null) {
+            targetX = loX + random.nextFloat() * (hiX - loX)
+            targetY = loY + random.nextFloat() * (hiY - loY)
+            invalidate()
+            return
+        }
+
+        val gap = TARGET_GAP_DP * density
+        // Rejection-sample a spot clear of the preview. The preview only
+        // covers one corner, so a handful of tries is reliably enough; if
+        // every try lands on it (a very small view) fall back to a
+        // deterministic spot above the preview, or beside it.
+        repeat(MAX_PLACEMENT_ATTEMPTS) {
+            val x = loX + random.nextFloat() * (hiX - loX)
+            val y = loY + random.nextFloat() * (hiY - loY)
+            if (!overlapsAvoidRect(x, y, avoid, gap)) {
+                targetX = x
+                targetY = y
+                invalidate()
+                return
+            }
+        }
+
+        val aboveY = avoid.top - gap - visibleRadiusPx
+        if (aboveY >= loY) {
+            targetX = loX + random.nextFloat() * (hiX - loX)
+            targetY = aboveY
+        } else {
+            targetX = (avoid.left - gap - visibleRadiusPx).coerceIn(loX, hiX)
+            targetY = loY + random.nextFloat() * (hiY - loY)
+        }
         invalidate()
     }
+
+    /** Circle-vs-rectangle test, using the target's bounding box (conservative). */
+    private fun overlapsAvoidRect(x: Float, y: Float, rect: RectF, gap: Float): Boolean =
+        x + visibleRadiusPx > rect.left - gap &&
+            x - visibleRadiusPx < rect.right + gap &&
+            y + visibleRadiusPx > rect.top - gap &&
+            y - visibleRadiusPx < rect.bottom + gap
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -268,5 +323,11 @@ class FingerNoseGameView(context: Context?, attrs: AttributeSet?) : View(context
     private companion object {
         const val FLASH_MS = 750L
         const val RIPPLE_MS = 450L
+
+        /** Clearance kept between the target edge and the camera preview. */
+        const val TARGET_GAP_DP = 16f
+
+        /** How many re-rolls before falling back to a fixed clear spot. */
+        const val MAX_PLACEMENT_ATTEMPTS = 40
     }
 }

@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -54,8 +55,8 @@ import kotlin.math.roundToInt
  * ```
  *   pre-game overlay
  *     → get-ready screen ("sit back, hold your hand out")
- *       → 6 trials, alternating hands, no screens in between:
- *            [ touch your nose ] → [ tap the moving target ]
+ *       → two stages, one hand each (right, then left):
+ *            stage intro → 4 × [ touch your nose ] → [ tap the moving target ]
  *         → final results (tap-accuracy scatter + video)
  * ```
  *
@@ -78,7 +79,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
     HandLandmarkerHelper.LandmarkerListener,
     PoseLandmarkerHelper.LandmarkerListener {
 
-    private enum class Phase { INSTRUCTIONS, GET_READY, RUNNING, RESULTS }
+    private enum class Phase { INSTRUCTIONS, GET_READY, HAND_INTRO, RUNNING, RESULTS }
 
     /** Which half of a trial the patient is on. */
     private enum class Stage { AWAIT_NOSE, AWAIT_TARGET }
@@ -89,7 +90,11 @@ class FingerNoseTestActivity : AppCompatActivity(),
     private var phase = Phase.INSTRUCTIONS
     private var stage = Stage.AWAIT_NOSE
 
+    /** Whole-session trial cursor (0..[FingerNoseTuning.TRIAL_COUNT]). */
     private var trialIndex = 0
+
+    /** Which hand's stage is in progress (0-based into [FingerNoseTuning.STAGES]). */
+    private var stageIndex = 0
 
     /** Guards against one nose touch firing repeatedly while the hand trembles. */
     private var noseLatched = false
@@ -138,7 +143,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
         override fun run() {
             if (isFinishing || isDestroyed) return
             tick()
-            if (phase == Phase.GET_READY || phase == Phase.RUNNING) {
+            if (phase == Phase.GET_READY || phase == Phase.HAND_INTRO || phase == Phase.RUNNING) {
                 mainHandler.postDelayed(this, FingerNoseTuning.TICK_MS)
             }
         }
@@ -155,6 +160,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
         binding.gameView.onTargetTapped = { x, y -> onTargetTapped(x, y) }
         binding.startButton.setOnClickListener { onStartPressed() }
         binding.skipCheckButton.setOnClickListener { beginRun() }
+        binding.stageStartButton.setOnClickListener { beginStageTrials() }
         binding.stopButton.setOnClickListener { confirmStop() }
         binding.openVideoButton.setOnClickListener { videoFile?.let { openVideo(it) } }
         binding.playAgainButton.setOnClickListener { cleanupToInstructions() }
@@ -223,7 +229,9 @@ class FingerNoseTestActivity : AppCompatActivity(),
         mainHandler.removeCallbacks(tickRunnable)
         // The camera unbinds in the background, so freeze the clock and pause
         // the recording together (keeps the video aligned with trial times).
-        if (phase == Phase.RUNNING && !backgroundPaused) {
+        // A stage-intro screen still has the camera bound and the recorder
+        // running, so it counts too.
+        if ((phase == Phase.RUNNING || phase == Phase.HAND_INTRO) && !backgroundPaused) {
             backgroundPaused = true
             lastTickAt = 0L
             try {
@@ -258,7 +266,8 @@ class FingerNoseTestActivity : AppCompatActivity(),
     }
 
     private fun isInGame(): Boolean =
-        phase == Phase.GET_READY || phase == Phase.RUNNING || phase == Phase.RESULTS
+        phase == Phase.GET_READY || phase == Phase.HAND_INTRO ||
+            phase == Phase.RUNNING || phase == Phase.RESULTS
 
     // ------------------------------------------------------------------
     // Session lifecycle
@@ -303,6 +312,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
 
         results.clear()
         trialIndex = 0
+        stageIndex = 0
         stage = Stage.AWAIT_NOSE
         noseLatched = false
         lastNoseGapNorm = Float.NaN
@@ -321,8 +331,10 @@ class FingerNoseTestActivity : AppCompatActivity(),
         binding.resultsPanel.visibility = View.GONE
         binding.testTopBar.visibility = View.GONE
         binding.banner.visibility = View.GONE
+        binding.stagePanel.visibility = View.GONE
         binding.previewOverlay.clear()
         binding.previewFrame.visibility = View.VISIBLE
+        binding.gameView.post { updateGameAvoidRect() }
 
         phase = Phase.GET_READY
         binding.startButton.isEnabled = false
@@ -395,7 +407,6 @@ class FingerNoseTestActivity : AppCompatActivity(),
     /** Called once face + hand have been seen. */
     private fun beginRun() {
         if (phase != Phase.GET_READY) return
-        phase = Phase.RUNNING
         binding.waitOverlay.visibility = View.GONE
         binding.testTopBar.visibility = View.VISIBLE
         binding.banner.visibility = View.VISIBLE
@@ -405,8 +416,96 @@ class FingerNoseTestActivity : AppCompatActivity(),
         lastTickAt = SystemClock.elapsedRealtime()
         results.clear()
         trialIndex = 0
+        stageIndex = 0
         startRecording()
-        startTrial(0)
+        startStage(0)
+    }
+
+    /**
+     * Opens the stage for one hand: a short intro screen that doubles as the
+     * summary of the hand just finished and as the pause for swapping hands.
+     */
+    private fun startStage(stage: Int) {
+        stageIndex = stage
+        phase = Phase.HAND_INTRO
+        binding.testTopBar.visibility = View.GONE
+        binding.banner.visibility = View.GONE
+        binding.waitOverlay.visibility = View.GONE
+
+        val side = FingerNoseTuning.STAGES[stage]
+        binding.stageTitle.text =
+            "Stage ${stage + 1} of ${FingerNoseTuning.STAGES.size} — ${side.label}"
+        binding.stageBody.text = String.format(
+            Locale.US,
+            "Touch your nose with your %s index finger, then tap the target. " +
+                "%d targets with this hand.",
+            side.possessive,
+            FingerNoseTuning.TAPS_PER_HAND,
+        )
+
+        val summary = stageSummary(stage - 1)
+        if (summary == null) {
+            binding.stageSummary.visibility = View.GONE
+        } else {
+            binding.stageSummary.text = summary
+            binding.stageSummary.visibility = View.VISIBLE
+        }
+
+        binding.stageStartButton.text = "Start with your ${side.possessive} hand"
+        binding.stagePanel.visibility = View.VISIBLE
+        binding.previewFrame.visibility = View.VISIBLE
+        binding.timerText.text = formatDuration(activeMs)
+        binding.gameView.post { updateGameAvoidRect() }
+    }
+
+    /**
+     * Tells the play area to keep targets clear of the camera preview in the
+     * bottom-end corner. Both views are children of the same FrameLayout, so
+     * the difference between their on-screen positions is exact.
+     */
+    private fun updateGameAvoidRect() {
+        if (binding.gameView.width == 0 || binding.previewFrame.width == 0) return
+        val gameLoc = IntArray(2)
+        binding.gameView.getLocationOnScreen(gameLoc)
+        val previewLoc = IntArray(2)
+        binding.previewFrame.getLocationOnScreen(previewLoc)
+        val left = (previewLoc[0] - gameLoc[0]).toFloat()
+        val top = (previewLoc[1] - gameLoc[1]).toFloat()
+        binding.gameView.setAvoidRect(
+            RectF(
+                left,
+                top,
+                left + binding.previewFrame.width,
+                top + binding.previewFrame.height,
+            )
+        )
+    }
+
+    /** One-line result for a finished stage, or null if it has not been played. */
+    private fun stageSummary(stage: Int): String? {
+        if (stage < 0 || stage >= FingerNoseTuning.STAGES.size) return null
+        val side = FingerNoseTuning.STAGES[stage]
+        val trials = results.filter { it.side == side }
+        if (trials.isEmpty()) return null
+        val density = resources.displayMetrics.density
+        val idealPx = FingerNoseTuning.IDEAL_RADIUS_DP * density
+        val onTarget = trials.count { it.offsetPx <= idealPx }
+        val mean = trials.map { it.offsetPx }.average()
+        return String.format(
+            Locale.US,
+            "%s: %d of %d on target, mean %.0f dp from centre.",
+            side.label, onTarget, trials.size, mean / density,
+        )
+    }
+
+    /** Leaves the stage intro and starts this stage's targets. */
+    private fun beginStageTrials() {
+        if (phase != Phase.HAND_INTRO) return
+        phase = Phase.RUNNING
+        binding.stagePanel.visibility = View.GONE
+        binding.testTopBar.visibility = View.VISIBLE
+        binding.banner.visibility = View.VISIBLE
+        startTrial(FingerNoseTuning.firstTrialOf(stageIndex))
     }
 
     /** Begins the trial at [index]: hand side, dim target, "touch your nose". */
@@ -418,9 +517,15 @@ class FingerNoseTestActivity : AppCompatActivity(),
         binding.gameView.setArmed(false)
         binding.gameView.setNoseProgress(0f)
         binding.gameView.post { binding.gameView.jumpToRandomTarget() }
-        binding.trialLabel.text =
-            "Trial ${index + 1} of ${FingerNoseTuning.TRIAL_COUNT}"
-        binding.handLabel.text = FingerNoseTuning.ORDER[index].label
+        binding.trialLabel.text = String.format(
+            Locale.US,
+            "Stage %d of %d — %s",
+            FingerNoseTuning.stageOf(index) + 1,
+            FingerNoseTuning.STAGES.size,
+            FingerNoseTuning.ORDER[index].label,
+        )
+        binding.handLabel.text = "Target ${index % FingerNoseTuning.TAPS_PER_HAND + 1} " +
+            "of ${FingerNoseTuning.TAPS_PER_HAND}"
         updateBanner()
     }
 
@@ -453,10 +558,12 @@ class FingerNoseTestActivity : AppCompatActivity(),
                 noseGapNorm = lastNoseGapNorm,
             )
         )
-        if (trialIndex + 1 >= FingerNoseTuning.TRIAL_COUNT) {
-            finishRun()
-        } else {
-            startTrial(trialIndex + 1)
+        val stageEnd =
+            FingerNoseTuning.firstTrialOf(stageIndex) + FingerNoseTuning.TAPS_PER_HAND
+        when {
+            trialIndex + 1 < stageEnd -> startTrial(trialIndex + 1)
+            stageIndex + 1 < FingerNoseTuning.STAGES.size -> startStage(stageIndex + 1)
+            else -> finishRun()
         }
     }
 
@@ -497,6 +604,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
         binding.testTopBar.visibility = View.GONE
         binding.banner.visibility = View.GONE
         binding.waitOverlay.visibility = View.GONE
+        binding.stagePanel.visibility = View.GONE
         binding.previewFrame.visibility = View.GONE
         binding.previewOverlay.clear()
         showResults()
@@ -510,6 +618,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
         closeHelpers()
         results.clear()
         trialIndex = 0
+        stageIndex = 0
         stage = Stage.AWAIT_NOSE
         noseLatched = false
         activeMs = 0L
@@ -520,6 +629,7 @@ class FingerNoseTestActivity : AppCompatActivity(),
         binding.testTopBar.visibility = View.GONE
         binding.banner.visibility = View.GONE
         binding.waitOverlay.visibility = View.GONE
+        binding.stagePanel.visibility = View.GONE
         binding.previewFrame.visibility = View.GONE
         binding.resultsPanel.visibility = View.GONE
         binding.previewOverlay.clear()
@@ -535,11 +645,13 @@ class FingerNoseTestActivity : AppCompatActivity(),
         when (phase) {
             Phase.GET_READY -> updateReadyStatus(now)
 
-            Phase.RUNNING -> {
+            // The clock runs across stage intros too: the recording is a
+            // single take covering both hands.
+            Phase.HAND_INTRO, Phase.RUNNING -> {
                 if (lastTickAt != 0L && !backgroundPaused) activeMs += now - lastTickAt
                 lastTickAt = now
                 binding.timerText.text = formatDuration(activeMs)
-                updateTrackingHint(now)
+                if (phase == Phase.RUNNING) updateTrackingHint(now)
             }
 
             else -> Unit

@@ -178,16 +178,18 @@ so the results graph renders the session as a single `TOTAL_DURATION_MS`
 
 Patient sits back with the tablet on a table an arm's length away, holds one
 hand out in front of the front camera, and repeats a two-step reach: **touch
-the nose, then tap the moving target**. Six trials, alternating hands
-(right, left, right, left, right, left), run straight through with no
-interstitial screens. Constants live in
-`activities/fingernose/FingerNoseModel.kt` (`FingerNoseTuning`).
+the nose, then tap the moving target**. Two stages, one per hand — the right
+hand first, then the left — with four targets per stage (eight in all). Each
+stage opens with a one-screen intro (which doubles as the previous hand's
+summary and as the pause for swapping hands) and then runs straight through.
+Constants live in `activities/fingernose/FingerNoseModel.kt`
+(`FingerNoseTuning`).
 
 ```
 pre-game overlay (FingerNoseInstructionOverlay)
   → get-ready screen  "Sit back… hold your hand out"; gates Start on face + hand
-    → 6 trials, alternating hands, no screens between:
-         ["Touch your nose"] → ["Now tap the target"]
+    → two stages, one hand each (right, then left):
+         stage intro → 4 × ["Touch your nose" → "Now tap the target"]
       → final results (tap-accuracy scatter + video)
 ```
 
@@ -212,7 +214,10 @@ pre-game overlay (FingerNoseInstructionOverlay)
   until the nose touch registers, then lights up, pulses and jumps to a new
   random spot. A ring around it fills as the fingertip closes on the nose, so
   there is feedback before the touch registers. The scored ideal radius is
-  never drawn during play (only on the results scatter).
+  never drawn during play (only on the results scatter). Random placement is
+  rejection-sampled away from the camera preview's rectangle, which the
+  activity measures and hands to the view (`setAvoidRect`), so a target can
+  never end up hidden under the preview.
 - **Feedback**: a top-center banner says what to do next ("Touch your nose" /
   "Now tap the target"), a green flash + tick fires on the nose touch, and a
   line under the banner appears if the face or hand is out of frame.

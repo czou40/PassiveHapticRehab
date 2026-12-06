@@ -18,14 +18,34 @@ package com.example.phl.activities.fingernose
  * patient actually tapped, against a smaller (hidden) ideal radius, so we get
  * a real accuracy number without making the task frustrating.
  *
- * Six trials, alternating hands (right, left, right, left, right, left), run
- * straight through with no interstitial screens. The whole session is
- * recorded as video, like the reading test.
+ * Two stages, one per hand (right hand first, then left), four targets per
+ * stage — eight in all. Each stage opens with a short intro/summary screen
+ * (which is also the pause for swapping hands) and then runs straight
+ * through. The whole session is recorded as video, like the reading test.
  */
 
 object FingerNoseTuning {
-    /** Trials in a session: three with each hand, alternating. */
-    const val TRIAL_COUNT = 6
+    /** Targets per hand. One hand is one stage. */
+    const val TAPS_PER_HAND = 4
+
+    /**
+     * The stages of a session, in order — one hand each, right first
+     * (dominant for most patients).
+     */
+    val STAGES: List<HandSide> = listOf(HandSide.RIGHT, HandSide.LEFT)
+
+    /** Flat trial order: all of one stage's targets, then the next stage's. */
+    val ORDER: List<HandSide> =
+        STAGES.flatMap { side -> List(TAPS_PER_HAND) { side } }
+
+    /** Targets in the whole session (stages × targets per hand). */
+    val TRIAL_COUNT: Int get() = ORDER.size
+
+    /** Which stage the trial at [trialIndex] belongs to. */
+    fun stageOf(trialIndex: Int): Int = trialIndex / TAPS_PER_HAND
+
+    /** Index of the first trial in [stage]. */
+    fun firstTrialOf(stage: Int): Int = stage * TAPS_PER_HAND
 
     /** The visible, easy-to-hit touch target (dp). */
     const val VISIBLE_RADIUS_DP = 90f
@@ -66,13 +86,6 @@ object FingerNoseTuning {
 
     /** Mirror of the reading test's recording quality. */
     const val VIDEO_BIT_RATE_BPS = 8_000_000
-
-    /**
-     * Trial order: right hand first (dominant for most patients), then
-     * alternating.
-     */
-    val ORDER: List<HandSide> =
-        List(TRIAL_COUNT) { if (it % 2 == 0) HandSide.RIGHT else HandSide.LEFT }
 }
 
 /** Which hand the current trial asks the patient to use. */
