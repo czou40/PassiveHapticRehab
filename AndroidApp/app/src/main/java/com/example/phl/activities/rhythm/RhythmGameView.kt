@@ -24,7 +24,12 @@ import kotlin.math.sqrt
  * One instance runs **one finger's round** ([start] takes the [Finger]); the
  * activity re-starts it for each round and stitches the rounds together on a
  * single play clock via [clockOffsetMs], so the results graph can treat the
- * whole session as one 30 s timeline.
+ * whole session as one timeline.
+ *
+ * The cue speed is **adaptive, not timed**: the round starts at
+ * [RhythmTuning.START_INTERVAL_S] between cues and only speeds up as cues are
+ * answered correctly (see [level] / [RhythmTuning.levelAfterCue]), so the clock
+ * never changes the difficulty.
  *
  * Animation is driven by [Choreographer]; the clock only advances while
  * [state] is [State.RUNNING], so the activity can [pause] the round (icons
@@ -69,9 +74,17 @@ class RhythmGameView @JvmOverloads constructor(
     val elapsedMs: Long
         get() = clockOffsetMs + localElapsedMs
 
-    /** Progress through this round, 0f..1f. */
-    val progress: Float
-        get() = if (durationMs <= 0L) 0f else (localElapsedMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    /**
+     * Adaptive performance level 0f..1f driving the cue speed. Starts at 0 in
+     * every round (so each finger is tested from the same baseline) and moves
+     * only when a cue is resolved — see [RhythmTuning.levelAfterCue].
+     */
+    var level: Float = 0f
+        private set
+
+    /** Current seconds between cues, for HUD / round-summary readouts. */
+    val cueIntervalS: Float
+        get() = RhythmTuning.intervalSecondsForLevel(level)
 
     /** Fired once when the round clock reaches [durationMs]. */
     var onFinished: (() -> Unit)? = null
@@ -162,9 +175,9 @@ class RhythmGameView @JvmOverloads constructor(
     // --- public controls ---------------------------------------------------
 
     /**
-     * Resets and starts one finger round. The round has its own acceleration
-     * ramp: the icons start at [RhythmTuning.START_INTERVAL_S] apart and end at
-     * [RhythmTuning.END_INTERVAL_S], driven by this round's own [progress].
+     * Resets and starts one finger round. The round's speed is *adaptive*: it
+     * begins at [RhythmTuning.START_INTERVAL_S] between cues and only speeds up
+     * as cues are answered correctly, so nothing here is driven by the clock.
      *
      * @param finger        the finger this round trains (fixed for the round).
      * @param clockOffsetMs play-clock time of the round's first frame.
@@ -179,6 +192,7 @@ class RhythmGameView @JvmOverloads constructor(
         this.clockOffsetMs = clockOffsetMs
         this.durationMs = durationMs
         localElapsedMs = 0L
+        level = 0f
         prompts.clear()
         feedback.clear()
         nextPromptId = 0
@@ -241,7 +255,7 @@ class RhythmGameView @JvmOverloads constructor(
         gracePaint.strokeWidth = dp(7f)
         matchRingPaint.strokeWidth = dp(4f)
         feedbackPaint.strokeWidth = dp(5f)
-        labelPaint.textSize = dp(15f)
+        labelPaint.textSize = dp(26f)
         invalidate()
     }
 
@@ -330,6 +344,8 @@ class RhythmGameView @JvmOverloads constructor(
         p.outcome = if (correct) PromptOutcome.CORRECT else PromptOutcome.MISSED
         p.resolvedMs = elapsedMs
         if (correct) p.reactionMs = (elapsedMs - p.crossedMs).coerceAtLeast(0L)
+        // The only thing that changes the cue speed: answering a cue.
+        level = RhythmTuning.levelAfterCue(level, correct)
         feedback.add(FeedbackMarker(p.x, elapsedMs, correct))
         onPromptResolved?.invoke(p)
         invalidate()
@@ -374,13 +390,13 @@ class RhythmGameView @JvmOverloads constructor(
 
     // --- geometry ----------------------------------------------------------
 
-    /** Pixels per millisecond for the current frame, ramping up over the round. */
-    private fun speedPxPerMs(w: Float): Float {
-        val spacingPx = w * RhythmTuning.ICON_SPACING_FRAC
-        val perMsStart = 1f / (RhythmTuning.START_INTERVAL_S * 1000f)
-        val perMsEnd = 1f / (RhythmTuning.END_INTERVAL_S * 1000f)
-        return spacingPx * (perMsStart + (perMsEnd - perMsStart) * progress)
-    }
+    /**
+     * Pixels per millisecond for the current frame. Driven by [level] rather
+     * than by the clock, so the speed is flat between cues and a patient who is
+     * struggling is never rushed.
+     */
+    private fun speedPxPerMs(w: Float): Float =
+        (w * RhythmTuning.ICON_SPACING_FRAC) / (cueIntervalS * 1000f)
 
     private fun iconSizePx(): Float = max(height * 0.20f, dp(56f))
 
@@ -440,7 +456,11 @@ class RhythmGameView @JvmOverloads constructor(
             val icon = if (closed) tapIcons[p.finger] else openIcon
 
             // Live cue: ring the icon the patient is currently matching.
-            if (p.outcome == PromptOutcome.PENDING && achievedState == p.required) {
+            // Temporarily switched off (the green/red hit/miss rings below are
+            // untouched) — flip [MATCH_RING_VISIBLE] back on to restore it.
+            if (MATCH_RING_VISIBLE && p.outcome == PromptOutcome.PENDING &&
+                achievedState == p.required
+            ) {
                 canvas.drawCircle(p.x, centreY, iconSize * 0.68f, matchRingPaint)
             }
 
@@ -450,7 +470,7 @@ class RhythmGameView @JvmOverloads constructor(
             canvas.drawText(
                 if (closed) "TAP" else "OPEN",
                 p.x,
-                centreY + iconSize * 0.5f + dp(22f),
+                centreY + iconSize * 0.5f + dp(30f),
                 labelPaint,
             )
         }
@@ -533,6 +553,13 @@ class RhythmGameView @JvmOverloads constructor(
     companion object {
         /** How long a hit/miss mark is drawn for. */
         private const val FEEDBACK_MS = 650L
+
+        /**
+         * White ring drawn around a cue while the patient is currently matching
+         * it. Temporarily off; kept as a switch so it is trivial to bring back.
+         * The green/red hit/miss rings are separate and always shown.
+         */
+        private const val MATCH_RING_VISIBLE = false
 
         /**
          * A crossing in the last stretch of a round may be cut off by the end
