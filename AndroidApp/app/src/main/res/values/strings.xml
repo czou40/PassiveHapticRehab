@@ -227,4 +227,5 @@
     <string name="rhythm_show_hand_body">Hold your hand up in front of the camera, palm towards the screen, so the camera can see all your fingers.</string>
     <string name="rhythm_results_headline">Test complete</string>
     <string name="rhythm_play_again">Play again</string>
+    <string name="rhythm_overlay_caption">Follow the cues to tap your finger to your thumb, then open your hand as much as you can.</string>
 </resources>
