@@ -52,6 +52,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.phl.R
 
+import com.example.phl.activities.eyetrack.EyeTrackingTestActivity
+import com.example.phl.activities.eyetrack.ReadingTestActivity
 import com.example.phl.activities.ui.theme.PHLTheme
 import com.example.phl.utils.UnityAPI
 
@@ -105,6 +107,7 @@ class TestListActivity : ComponentActivity() {
     private var setupSplashView: View? = null
     private var setupWelcomeView: View? = null
     private var setupBackCallback: OnBackPressedCallback? = null
+    private var setupAutoDismissRunnable: Runnable? = null
 
     private val setupHandler = Handler(Looper.getMainLooper())
 
@@ -163,6 +166,14 @@ class TestListActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         setupHandler.removeCallbacks(setupPollRunnable)
+        setupAutoDismissRunnable?.let { setupHandler.removeCallbacks(it) }
+        setupAutoDismissRunnable = null
+        // Invalidate phase 1 and drop view references so any late events
+        // (a network callback dispatched after unregister, or a queued
+        // auto-dismiss) bail out before touching possibly-detached views.
+        setupPhase1Active = false
+        setupSplashView = null
+        setupWelcomeView = null
         unregisterSetupNetworkCallback()
     }
 
@@ -188,10 +199,6 @@ class TestListActivity : ComponentActivity() {
         splash.findViewById<View>(R.id.button_try_again).setOnClickListener { openWifiSettings() }
         splash.findViewById<View>(R.id.button_continue).setOnClickListener { dismissSetupSplash() }
         splash.findViewById<View>(R.id.button_skip_setup).setOnClickListener {
-            // Skip without persisting: skips only this phase, so the next
-            // app launch prompts for Wi-Fi again. The session flag keeps it
-            // hidden for the rest of this session, including across any
-            // activity recreation (rotation, multi-window resize, ...).
             wifiSkippedThisSession = true
             dismissSetupSplash(persist = false)
         }
@@ -215,7 +222,7 @@ class TestListActivity : ComponentActivity() {
     private fun registerSetupNetworkCallback() {
         if (setupNetworkCallbackRegistered) return
         try {
-            setupConnectivityManager.registerDefaultNetworkCallback(setupNetworkCallback)
+            setupConnectivityManager.registerDefaultNetworkCallback(setupNetworkCallback, setupHandler)
             setupNetworkCallbackRegistered = true
         } catch (e: SecurityException) {
             Log.w("TestListActivity", "Could not register network callback, relying on polling", e)
@@ -280,10 +287,11 @@ class TestListActivity : ComponentActivity() {
 
     private fun updateSetupState(newState: SetupState) {
         if (setupDismissed || !setupPhase1Active) return
-        if (newState == SetupState.CHECKING_INTERNET && setupState != SetupState.CHECKING_INTERNET) {
+        val enteringState = setupState != newState
+        if (newState == SetupState.CHECKING_INTERNET && enteringState) {
             setupInternetCheckStartedAt = System.currentTimeMillis()
         }
-        if (newState == SetupState.NO_INTERNET && setupState != SetupState.NO_INTERNET) {
+        if (newState == SetupState.NO_INTERNET && enteringState) {
             setupInternetCheckStartedAt = 0L
         }
         setupState = newState
@@ -313,9 +321,10 @@ class TestListActivity : ComponentActivity() {
                 showSetupPanel(R.id.layout_success)
                 setSetupStepLabel(null)
                 setSetupDots(SetupDot.DONE, SetupDot.DONE, SetupDot.DONE)
-                if (!setupFirstRun) {
-                    // Returning user that is already connected: keep it quick.
-                    setupHandler.postDelayed({ dismissSetupSplash() }, SETUP_SUCCESS_AUTO_DISMISS_MS)
+                if (!setupFirstRun && enteringState) {
+                    val dismiss = Runnable { dismissSetupSplash() }
+                    setupAutoDismissRunnable = dismiss
+                    setupHandler.postDelayed(dismiss, SETUP_SUCCESS_AUTO_DISMISS_MS)
                 }
             }
         }
@@ -377,17 +386,21 @@ class TestListActivity : ComponentActivity() {
         }
         setupHandler.removeCallbacks(setupPollRunnable)
         unregisterSetupNetworkCallback()
-        // The phase 1 back callback stays behind; the welcome page (if shown)
-        // installs its own.
         setupBackCallback?.isEnabled = false
         val splash = setupSplashView
         setupSplashView = null
         if (splash != null) {
-            splash.animate()
-                .alpha(0f)
-                .setDuration(300)
-                .withEndAction { splash.visibility = View.GONE }
-                .start()
+            if (splash.isAttachedToWindow) {
+                splash.animate()
+                    .alpha(0f)
+                    .setDuration(300)
+                    .withEndAction { splash.visibility = View.GONE }
+                    .start()
+            } else {
+                // View was detached (e.g. activity destroyed); animating a
+                // detached view throws on API 28+.
+                splash.visibility = View.GONE
+            }
         }
         proceedToWelcomeIfNeeded()
     }
@@ -449,11 +462,15 @@ class TestListActivity : ComponentActivity() {
     private fun hideWelcomeSplash() {
         val welcome = setupWelcomeView ?: return
         setupWelcomeView = null
-        welcome.animate()
-            .alpha(0f)
-            .setDuration(300)
-            .withEndAction { welcome.visibility = View.GONE }
-            .start()
+        if (welcome.isAttachedToWindow) {
+            welcome.animate()
+                .alpha(0f)
+                .setDuration(300)
+                .withEndAction { welcome.visibility = View.GONE }
+                .start()
+        } else {
+            welcome.visibility = View.GONE
+        }
     }
 
     /**
@@ -546,9 +563,15 @@ fun TestCard(test: Test) {
             .fillMaxWidth()
             .shadow(6.dp),
         onClick = {
-            Log.d("UnityAPI", "Tapped ${test.scene.name}")
-            if (test.scene != UnityAPI.Scene.None) {
-                UnityAPI.launchUnityActivity(context, test.scene)
+            // Native (non-Unity) tests provide their own launch action.
+            val action = test.clickAction
+            if (action != null) {
+                action(context)
+            } else {
+                Log.d("UnityAPI", "Tapped ${test.scene.name}")
+                if (test.scene != UnityAPI.Scene.None) {
+                    UnityAPI.launchUnityActivity(context, test.scene)
+                }
             }
         }
     ) {
@@ -584,20 +607,42 @@ fun TestCard(test: Test) {
     }
 }
 
-data class Test(val title: String, val description: String, val imageRes: Int, val scene:UnityAPI.Scene)
+data class Test(
+    val title: String,
+    val description: String,
+    val imageRes: Int,
+    val scene: UnityAPI.Scene,
+    // Optional launch action for native (non-Unity) tests; when set it
+    // takes precedence over [scene].
+    val clickAction: ((Context) -> Unit)? = null
+)
 
 @Preview(name = "10-inch Tablet Landscape", widthDp = 1200, heightDp = 750)
 @Composable
 fun PreviewUpperLimbTestsScreen() {
     val tests = listOf(
         Test("Shoulder Extension & Flexion", "Evaluate the range of motion of your shoulder", R.drawable.shoulder_extension_icon, UnityAPI.Scene.GAME_1),
-        Test("Shoulder Rotation", "Evaluate the internal and external rotation ability of your shoulder", R.drawable.shoulder_rotation_icon, UnityAPI.Scene.GAME_2),
-        Test("Elbow Extension & Flexion", "Evaluate the range of motion of your elbow", R.drawable.elbow_extension_icon, UnityAPI.Scene.None),
-        Test("Wrist Up & Down", "Evaluate the range of motion of your wrist", R.drawable.wrist_up_icon_compressed, UnityAPI.Scene.GAME_4),
-        Test("Finger-to-Nose", "Evaluate the overall coordination of your upper-limb", R.drawable.finger_to_nose_icon_compressed, UnityAPI.Scene.None),
-        Test("Finger Extension & Flexion", "Evaluate the maximum range of motion of your fingers", R.drawable.finger_extension_icon, UnityAPI.Scene.GAME_3_FingerFlexion),
-        Test("Finger Tapping - Coordination", "Evaluate the overall dexterity and coordination of your fingers", R.drawable.finger_tapping_1_icon, UnityAPI.Scene.None),
+//        Test("Shoulder Rotation", "Evaluate the internal and external rotation ability of your shoulder", R.drawable.shoulder_rotation_icon, UnityAPI.Scene.GAME_2),
+//        Test("Elbow Extension & Flexion", "Evaluate the range of motion of your elbow", R.drawable.elbow_extension_icon, UnityAPI.Scene.None),
+//        Test("Wrist Up & Down", "Evaluate the range of motion of your wrist", R.drawable.wrist_up_icon_compressed, UnityAPI.Scene.GAME_4),
+//        Test("Finger-to-Nose", "Evaluate the overall coordination of your upper-limb", R.drawable.finger_to_nose_icon_compressed, UnityAPI.Scene.None),
+//        Test("Finger Extension & Flexion", "Evaluate the maximum range of motion of your fingers", R.drawable.finger_extension_icon, UnityAPI.Scene.GAME_3_FingerFlexion),
+//        Test("Finger Tapping - Coordination", "Evaluate the overall dexterity and coordination of your fingers", R.drawable.finger_tapping_1_icon, UnityAPI.Scene.None),
         Test("Finger Tapping - Speed", "Evaluate the dexterity and movements of your fingers", R.drawable.finger_tapping_2_icon, UnityAPI.Scene.GAME_5),
+        Test(
+            "Eye Tracking Test",
+            "Follow the moving target with your eyes while a short video of your face is recorded",
+            R.drawable.eye_tracking_icon,
+            UnityAPI.Scene.None,
+            { ctx -> ctx.startActivity(Intent(ctx, EyeTrackingTestActivity::class.java)) }
+        ),
+        Test(
+            "Reading Test",
+            "Read the passage aloud while a video with sound records your face and eyes",
+            R.drawable.reading_test_icon,
+            UnityAPI.Scene.None,
+            { ctx -> ctx.startActivity(Intent(ctx, ReadingTestActivity::class.java)) }
+        ),
     )
 
 

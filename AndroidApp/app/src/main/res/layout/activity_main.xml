@@ -139,6 +139,34 @@
 
 
         <com.example.phl.views.MyButton
+            android:id="@+id/button8"
+            style="@style/Widget.MaterialComponents.Button"
+            android:backgroundTint="#006064"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Eye Tracking Test"
+            android:textAllCaps="false"
+            android:textSize="28dp"
+            android:layout_marginTop="16dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
+            />
+
+        <com.example.phl.views.MyButton
+            android:id="@+id/button9"
+            style="@style/Widget.MaterialComponents.Button"
+            android:backgroundTint="#006064"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Reading Test"
+            android:textAllCaps="false"
+            android:textSize="28dp"
+            android:layout_marginTop="16dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp"
+            />
+
+        <com.example.phl.views.MyButton
             android:id="@+id/button3"
             style="@style/Widget.MaterialComponents.Button"
             android:backgroundTint="#0085c9"

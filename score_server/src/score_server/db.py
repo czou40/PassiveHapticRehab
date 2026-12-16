@@ -60,6 +60,52 @@ CREATE TABLE IF NOT EXISTS game5_results (
     received_at  INTEGER NOT NULL,
     UNIQUE (patient_id, session_id)
 );
+
+CREATE TABLE IF NOT EXISTS media_sessions (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    patient_id    TEXT NOT NULL,
+    session_id    TEXT NOT NULL,          -- UUID, minted on the device
+    test_type     TEXT NOT NULL,          -- e.g. 'EyeTracking', 'ReadingTest'
+    metadata      TEXT NOT NULL,          -- device-supplied JSON, verbatim
+    device_model  TEXT,
+    app_version   TEXT,
+    received_at   INTEGER NOT NULL,
+    UNIQUE (patient_id, session_id)
+);
+
+CREATE TABLE IF NOT EXISTS media_uploads (
+    upload_id     TEXT PRIMARY KEY,       -- server-minted UUID
+    patient_id    TEXT NOT NULL,
+    session_id    TEXT NOT NULL,          -- device UUID; resume key
+    test_type     TEXT NOT NULL,
+    metadata      TEXT NOT NULL DEFAULT '{}',
+    device_model  TEXT,
+    app_version   TEXT,
+    chunk_size    INTEGER NOT NULL,       -- canonical chunk size for this upload
+    status        TEXT NOT NULL DEFAULT 'open',  -- 'open' | 'finalized'
+    created_at    INTEGER NOT NULL,
+    finalized_at  INTEGER,
+    UNIQUE (patient_id, session_id)
+);
+
+CREATE TABLE IF NOT EXISTS media_files (
+    id             INTEGER PRIMARY KEY,
+    upload_id      TEXT NOT NULL,
+    file_idx       INTEGER NOT NULL,      -- positional index from init
+    name           TEXT NOT NULL,         -- validated: no separators, no leading dots
+    size_bytes     INTEGER NOT NULL,
+    sha256         TEXT NOT NULL,         -- lowercase hex, verified at finalize
+    content_type   TEXT NOT NULL,
+    UNIQUE (upload_id, file_idx)
+);
+
+CREATE TABLE IF NOT EXISTS media_chunks (
+    upload_id  TEXT NOT NULL,
+    file_idx   INTEGER NOT NULL,
+    chunk_idx  INTEGER NOT NULL,
+    byte_count INTEGER NOT NULL,
+    PRIMARY KEY (upload_id, file_idx, chunk_idx)
+);
 """
 
 _TOKEN_PREFIX = "phr_"
@@ -69,9 +115,27 @@ _TOKEN_PREFIX = "phr_"
 # from a query parameter directly).
 _SCORE_TABLES = frozenset({"game1_results", "game5_results"})
 
+# Upload limits (app.py enforces them; the media path layout assumes them).
+# 8 MiB chunks keep every HTTP request small enough for any proxy buffer.
+CHUNK_SIZE = 8 * 1024 * 1024
+MAX_FILE_BYTES = 512 * 1024 * 1024
+MAX_TOTAL_UPLOAD_BYTES = 1024 * 1024 * 1024
+MAX_FILES_PER_UPLOAD = 4
+MAX_CHUNK_HEADER_BYTES = 16 * 1024 * 1024
+
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def media_session_dir(media_root: Path, patient_id: str, session_id: str) -> Path:
+    """On-disk location for a session's files: <media_root>/<patient>/<session>.
+    Both ids come from validated DB rows, so path traversal is not reachable,
+    but reject separators outright as a second layer."""
+    for part in (patient_id, session_id):
+        if "/" in part or "\\" in part or part in ("", ".", ".."):
+            raise ValueError(f"unsafe media path component {part!r}")
+    return media_root / patient_id / session_id
 
 
 def hash_token(token: str) -> str:
@@ -220,6 +284,163 @@ class Database:
                 f"SELECT * FROM {table} WHERE {' AND '.join(where)} "
                 "ORDER BY start_time ASC, id ASC",
                 params,
+            ).fetchall()
+
+    # ---- media uploads -----------------------------------------------------
+
+    def media_init(
+        self,
+        patient_id: str,
+        session_id: str,
+        test_type: str,
+        metadata_json: str,
+        files: list[dict],
+        device_model: str | None = None,
+        app_version: str | None = None,
+    ) -> tuple[str, str]:
+        """Open (or resume) an upload for (patient_id, session_id).
+        Returns (upload_id, state) with state in {'created', 'open',
+        'finalized'}; 'open'/'finalized' mean the upload already existed.
+        The (patient_id, session_id) unique constraint makes re-init the
+        resume mechanism: the same upload id comes back."""
+        with closing(self.connect()) as conn:
+            row = conn.execute(
+                "SELECT upload_id, status FROM media_uploads "
+                "WHERE patient_id = ? AND session_id = ?",
+                (patient_id, session_id),
+            ).fetchone()
+            if row is not None:
+                return row["upload_id"], row["status"]
+            upload_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO media_uploads "
+                "(upload_id, patient_id, session_id, test_type, metadata, "
+                " device_model, app_version, chunk_size, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+                (
+                    upload_id, patient_id, session_id, test_type, metadata_json,
+                    device_model, app_version, CHUNK_SIZE, _now_ms(),
+                ),
+            )
+            conn.executemany(
+                "INSERT INTO media_files "
+                "(upload_id, file_idx, name, size_bytes, sha256, content_type) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (upload_id, i, f["name"], f["size_bytes"], f["sha256"], f["content_type"])
+                    for i, f in enumerate(files)
+                ],
+            )
+            conn.commit()
+            return upload_id, "created"
+
+    def media_get(self, upload_id: str) -> sqlite3.Row | None:
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                "SELECT * FROM media_uploads WHERE upload_id = ?", (upload_id,)
+            ).fetchone()
+
+    def media_files(self, upload_id: str) -> list[sqlite3.Row]:
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                "SELECT * FROM media_files WHERE upload_id = ? ORDER BY file_idx",
+                (upload_id,),
+            ).fetchall()
+
+    def record_chunk(self, upload_id: str, file_idx: int, chunk_idx: int, byte_count: int) -> None:
+        with closing(self.connect()) as conn:
+            conn.execute(
+                "INSERT INTO media_chunks (upload_id, file_idx, chunk_idx, byte_count) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT (upload_id, file_idx, chunk_idx) "
+                "DO UPDATE SET byte_count = excluded.byte_count",
+                (upload_id, file_idx, chunk_idx, byte_count),
+            )
+            conn.commit()
+
+    def media_received(self, upload_id: str, file_idx: int) -> tuple[int, int]:
+        """(bytes received, bytes expected) for one file of an upload."""
+        with closing(self.connect()) as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(c.byte_count), 0) AS got, f.size_bytes AS want "
+                "FROM media_files f LEFT JOIN media_chunks c ON c.upload_id = f.upload_id "
+                "AND c.file_idx = f.file_idx WHERE f.upload_id = ? AND f.file_idx = ? "
+                "GROUP BY f.id",
+                (upload_id, file_idx),
+            ).fetchone()
+            return (row["got"], row["want"]) if row else (0, 0)
+
+    def media_finalize(self, upload_id: str) -> sqlite3.Row:
+        """Mark the upload finalized and store the finished session row.
+        The file bytes themselves live on disk under the media root (moved
+        into place by the caller); this persists the metadata + file list.
+        Idempotent: finalizing twice is a no-op returning the existing row."""
+        with closing(self.connect()) as conn:
+            up = conn.execute(
+                "SELECT * FROM media_uploads WHERE upload_id = ?", (upload_id,)
+            ).fetchone()
+            if up is None:
+                raise ValueError(f"unknown upload {upload_id!r}")
+            if up["status"] == "finalized":
+                return conn.execute(
+                    "SELECT * FROM media_sessions "
+                    "WHERE patient_id = ? AND session_id = ?",
+                    (up["patient_id"], up["session_id"]),
+                ).fetchone()
+            conn.execute(
+                "INSERT INTO media_sessions "
+                "(patient_id, session_id, test_type, metadata, device_model, app_version, "
+                " received_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (patient_id, session_id) DO NOTHING",
+                (
+                    up["patient_id"], up["session_id"], up["test_type"], up["metadata"],
+                    up["device_model"], up["app_version"], _now_ms(),
+                ),
+            )
+            conn.execute(
+                "UPDATE media_uploads SET status = 'finalized', finalized_at = ? "
+                "WHERE upload_id = ?",
+                (_now_ms(), upload_id),
+            )
+            conn.execute("DELETE FROM media_chunks WHERE upload_id = ?", (upload_id,))
+            conn.commit()
+            return conn.execute(
+                "SELECT * FROM media_sessions "
+                "WHERE patient_id = ? AND session_id = ?",
+                (up["patient_id"], up["session_id"]),
+            ).fetchone()
+
+    def list_media_sessions(self, patient_id: str) -> list[sqlite3.Row]:
+        """Media sessions for a patient, oldest first, each with its file
+        manifest attached as a JSON string in the `files` key."""
+        import json as _json
+
+        with closing(self.connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM media_sessions WHERE patient_id = ? "
+                "ORDER BY received_at ASC, id ASC",
+                (patient_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                files = conn.execute(
+                    "SELECT f.file_idx, f.name, f.size_bytes, f.content_type "
+                    "FROM media_files f JOIN media_uploads u ON u.upload_id = f.upload_id "
+                    "WHERE u.patient_id = ? AND u.session_id = ? ORDER BY f.file_idx",
+                    (patient_id, r["session_id"]),
+                ).fetchall()
+                d = dict(r)
+                d["files"] = _json.dumps([dict(f) for f in files])
+                out.append(d)
+            return out
+
+    def media_session_files(self, patient_id: str, session_id: str) -> list[sqlite3.Row]:
+        """File manifest for one session (empty if none)."""
+        with closing(self.connect()) as conn:
+            return conn.execute(
+                "SELECT f.file_idx, f.name, f.size_bytes, f.content_type "
+                "FROM media_files f JOIN media_uploads u ON u.upload_id = f.upload_id "
+                "WHERE u.patient_id = ? AND u.session_id = ? ORDER BY f.file_idx",
+                (patient_id, session_id),
             ).fetchall()
 
     def upsert_score(self, table: str, row: dict) -> bool:

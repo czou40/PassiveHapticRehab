@@ -86,6 +86,7 @@ All commands accept `--db <path>`; `score-server` also reads `SCORE_DB_PATH`.
 | Setting | Default | Override |
 |---|---|---|
 | DB path | `score_server/data/scores.db` (repo dir, gitignored; resolved relative to the package, not CWD) | `SCORE_DB_PATH` env var or `--db` flag |
+| Media root | `score_server/data/media` (gitignored; recorded videos, see below) | `SCORE_MEDIA_PATH` env var or `--media-root` flag |
 | Bind host / port | `127.0.0.1` / `8731` | `serve --host --port` |
 
 ## Wire format & semantics
@@ -102,6 +103,32 @@ All commands accept `--db <path>`; `score-server` also reads `SCORE_DB_PATH`.
     shorter, the UI gaps/dims them). Game1 rows carry `min_angles` /
     `max_angles` (per round, not per finger). `from`/`to` are inclusive
     `start_time` bounds in epoch ms.
+  - `GET /v1/patients/{patient_id}/media` — finished recording sessions
+    (newest first) with their files. The web UI's video players use
+    `GET /v1/patients/{patient_id}/media/{session_id}/files/{file_idx}`
+    (HTTP Range requests are supported for `<video>` seeking; the token can
+    also be passed as `?token=` since `<video>` tags can't set headers).
+- **Recorded-video uploads** (patient bearer token) — the eye-tracking and
+  reading tests record an MP4 + a small face-presence CSV sidecar and upload
+  them here. Files are too big for a single POST on clinic Wi-Fi, so the
+  protocol is chunked and resumable:
+  1. `POST /v1/uploads/init` — `{apiVersion, patientId, sessionId,
+     testType, deviceModel?, appVersion?, metadata, files: [{name,
+     sizeBytes, sha256, contentType}]}` → `{uploadId, chunkSize,
+     resumed, finalized}`. Idempotent: re-init with the same
+     `(patientId, sessionId)` returns the same `uploadId` (the resume path
+     after a dropped connection); an already-finalized session comes back
+     with `finalized: true`.
+  2. `PUT /v1/uploads/{uploadId}/files/{fileIdx}/chunks/{chunkIdx}` — one
+     fixed 8 MB slice (`chunkSize` from init). Idempotent: a re-PUT
+     overwrites the same slice.
+  3. `POST /v1/uploads/{uploadId}/finalize` — verifies size + SHA-256 per
+     file (422 with the missing byte count if incomplete, so the client can
+     re-PUT the missing chunks), assembles each file from its `.part`
+     slices, and stores the session. Finalizing twice is a no-op.
+     Files land in `<media-root>/<patient_id>/<session_id>/`.
+  Limits: 512 MB per file, 1 GB per upload, ≤4 files per upload.
+  The device never deletes local copies; the server is a replica.
 - **`/`** serves the web UI shell; it contains no patient data.
 - **Identity:** the bearer token identifies the patient; the batch's
   `patientId` must match it (403 otherwise). `sessionId` (a device-minted
@@ -140,9 +167,11 @@ The server is exposed to the internet, so:
 - **Tokens are revocable** per patient (`disable-patient`) and per read token
   (`disable-read-token`), e.g. a lost device / laptop.
 - **Two token classes, no overlap:** patient tokens grant write-only
-  (`POST /v1/scores`); read tokens grant read-only (`/v1/patients…`). Neither
-  works on the other's endpoints, so a stolen read token cannot submit data
-  and a leaked device token cannot browse patient history.
+  (`POST /v1/scores`, the `/v1/uploads/*` video-upload protocol); read tokens
+  grant read-only (`/v1/patients…`, including media listing/download).
+  Neither works on the other's endpoints, so a stolen read token cannot
+  submit data or pull recordings, and a leaked device token cannot browse
+  patient history.
 - Batch `patientId` is cross-checked against the token (403 on mismatch).
 - Unauthenticated `/healthz` and `/` leak nothing: `/` is a static shell with
   no data; all patient data requires a read token.
@@ -169,11 +198,14 @@ The server is exposed to the internet, so:
 uv run pytest
 ```
 
-20 tests: auth (missing/invalid token, disabled patient, patient mismatch),
+27 tests: auth (missing/invalid token, disabled patient, patient mismatch),
 round-trips for both games with score semantics, idempotent retry, atomic
 batch rejection, apiVersion gating, health endpoint, web UI read API
 (read-token auth, per-finger session ordering, time filtering, token
-revocation, hash non-leakage).
+revocation, hash non-leakage), and the video media store (chunked upload
+round-trip with SHA-256 verification, incomplete finalize → 422 → resume,
+digest mismatch → 422, auth/ownership, name and size limits, read API with
+Range streaming).
 
 ## Not in v0 (later)
 
@@ -183,9 +215,11 @@ revocation, hash non-leakage).
 
 > The Android client is done (`AndroidApp/app/src/main/java/com/example/phl/sync/`):
 > `ScoreSyncWorker` (WorkManager, 15-min periodic + after-game one-shot, OkHttp)
-> POSTs the batch shape above; credentials are hardcoded per tablet in `SyncConfig.kt`
-> (URL, patientId, obfuscated token — regenerate the token constant with
-> `SyncConfig.obfuscate()`).
+> POSTs the batch shape above, and `VideoSyncWorker` (same scheduling pattern)
+> runs the `/v1/uploads/*` protocol for the eye-tracking / reading recordings
+> (`data/video/VideoSessionRecord` tracks each run in Room). Credentials are
+> hardcoded per tablet in `SyncConfig.kt` (URL, patientId, obfuscated token —
+> regenerate the token constant with `SyncConfig.obfuscate()`).
 - `raw_score_records`-style raw JSON fallback table (no unmapped games are
   sent by the app yet)
 - Alembic migrations (schema is still young; `SCHEMA` + explicit migration

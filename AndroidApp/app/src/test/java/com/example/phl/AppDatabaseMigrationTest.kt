@@ -17,19 +17,19 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 /**
- * SCORE-DB §7: app test that opens the DB at v11, migrates to v14, and
+ * SCORE-DB §7: app test that opens the DB at v11, migrates to v15, and
  * asserts row counts are unchanged. The v11 CREATE TABLE scripts are
  * transcribed from the Room schema export (see app/schemas), with
  * `${TABLE_NAME}` substituted.
  *
- * The seed DB carries a `room_master_table` row with the *v14* identity
+ * The seed DB carries a `room_master_table` row with the *v15* identity
  * hash (from the exported schema) so Room's post-migration integrity check
  * succeeds even though the file started life at v11.
  */
 @RunWith(RobolectricTestRunner::class)
 class AppDatabaseMigrationTest {
 
-    private val v14IdentityHash = "1d05a04800352ed1632028da3934265b"
+    private val v15IdentityHash = "eb8dd28b531b243b22eae8fc46d08c87"
 
     private val v11CreateTableScripts = listOf(
         "CREATE TABLE IF NOT EXISTS `tactile_sensation` (`sessionId` TEXT NOT NULL, `score` REAL NOT NULL, `time` TEXT NOT NULL, PRIMARY KEY(`sessionId`))",
@@ -58,7 +58,7 @@ class AppDatabaseMigrationTest {
                 "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)"
             )
             sql.execSQL(
-                "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, '$v14IdentityHash')"
+                "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, '$v15IdentityHash')"
             )
         } finally {
             sql.close()
@@ -66,7 +66,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun `migrations 11 to 14 preserve existing rows and add the new tables`() {
+    fun `migrations 11 to 15 preserve existing rows and add the new tables`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = File(context.filesDir, "migration_test.db")
         file.delete()
@@ -80,7 +80,8 @@ class AppDatabaseMigrationTest {
                 .addMigrations(
                     AppDatabase.MIGRATION_11_12,
                     AppDatabase.MIGRATION_12_13,
-                    AppDatabase.MIGRATION_13_14
+                    AppDatabase.MIGRATION_13_14,
+                    AppDatabase.MIGRATION_14_15
                 )
                 .allowMainThreadQueries() // unit test only
                 .build()
@@ -125,7 +126,7 @@ class AppDatabaseMigrationTest {
                 val version = sql.rawQuery("PRAGMA user_version", null).use { c ->
                     c.moveToFirst(); c.getInt(0)
                 }
-                assertEquals(14, version)
+                assertEquals(15, version)
 
                 val tables = sql.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
                     val names = mutableSetOf<String>()
@@ -134,6 +135,7 @@ class AppDatabaseMigrationTest {
                 }
                 assertTrue(tables.contains("game5_finger_tap_result"))
                 assertTrue(tables.contains("raw_score_records"))
+                assertTrue(tables.contains("video_sessions"))
             } finally {
                 sql.close()
             }
@@ -143,7 +145,7 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun `fresh v14 database persists game5 and raw results`() = runBlocking {
+    fun `fresh v15 database persists game5, raw, and video results`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
@@ -184,6 +186,28 @@ class AppDatabaseMigrationTest {
             )
 
             assertEquals(1, db.rawScoreRecordDao().unsynced().size)
+
+            // Video sessions (media sync): insert -> unsynced -> markSynced.
+            val videoId = db.videoSessionDao().insert(
+                com.example.phl.data.video.VideoSessionRecord(
+                    sessionId = "sess-video-1",
+                    testType = "EyeTracking",
+                    videoPath = "/storage/emulated/0/Pictures/EyeTracking.mp4",
+                    faceLogPath = "/storage/emulated/0/Pictures/EyeTracking.face.csv",
+                    fileSizeBytes = 1_500_000,
+                    startTime = 6000,
+                    endTime = 36000,
+                    metadataJson = """{"testType":"EyeTracking"}""",
+                )
+            )
+            assertTrue(videoId > 0)
+            assertEquals(1, db.videoSessionDao().unsynced().size)
+            db.videoSessionDao().markSynced("sess-video-1", 9999)
+            assertEquals(0, db.videoSessionDao().unsynced().size)
+            assertEquals(
+                9999L,
+                db.videoSessionDao().getById(videoId)!!.syncTimestamp
+            )
 
             // Sync round-trip (SCORE-DB §6.2): unsynced -> markSynced.
             assertEquals(1, db.shoulderExtensionFlexionResultDao().unsynced().size)

@@ -208,4 +208,10 @@
     <string name="progress_game5_session_header">%1$s, %2$s</string>
     <string name="progress_game5_session_stats">avg %1$.1f taps · %2$s</string>
     <string name="progress_game5_duration">%1$d min %2$d s</string>
+
+    <!-- Eye tracking test -->
+    <string name="title_activity_eye_tracking_test">Eye Tracking Test</string>
+
+    <!-- Reading test -->
+    <string name="title_activity_reading_test">Reading Test</string>
 </resources>

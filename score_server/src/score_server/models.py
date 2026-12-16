@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from . import SUPPORTED_API_VERSION
+from .db import MAX_FILES_PER_UPLOAD, MAX_TOTAL_UPLOAD_BYTES, MAX_FILE_BYTES
 
 # ---------------------------------------------------------------------------
 # Per-game payload models. Field names mirror the Android Room entities
@@ -110,6 +112,60 @@ _METRIC_COLUMNS = {
     "game1_results": ("min_angles", "max_angles"),
     "game5_results": ("tap_counts",),
 }
+
+
+# ---------------------------------------------------------------------------
+# Media (recorded video) upload. Transport: chunked resumable uploads so a
+# flaky clinic Wi-Fi never loses a multi-hundred-MB recording. Wire shape:
+#   POST /v1/uploads/init        UploadInitIn  -> {uploadId, chunkSize, resumed}
+#   PUT  /v1/uploads/{u}/files/{i}/chunks/{n}   raw bytes (idempotent re-PUT)
+#   POST /v1/uploads/{u}/finalize              -> {session}
+# `sessionId` (device-minted UUID) is the idempotency/resume key, exactly
+# like the score tables.
+# ---------------------------------------------------------------------------
+
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+class MediaFileIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str = Field(min_length=1, max_length=200)
+    size_bytes: int = Field(ge=0, alias="sizeBytes")
+    sha256: str = Field(min_length=64, max_length=64)
+    content_type: str = Field(min_length=3, max_length=127, alias="contentType")
+
+
+class UploadInitIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    api_version: int = Field(alias="apiVersion")
+    patient_id: str = Field(min_length=1, alias="patientId")
+    session_id: str = Field(min_length=1, max_length=64, alias="sessionId")
+    test_type: str = Field(min_length=1, max_length=64, alias="testType")
+    device_model: str | None = Field(default=None, alias="deviceModel")
+    app_version: str | None = Field(default=None, alias="appVersion")
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    files: list[MediaFileIn] = Field(min_length=1, max_length=MAX_FILES_PER_UPLOAD)
+
+    @model_validator(mode="after")
+    def _check_files(self) -> "UploadInitIn":
+        for i, f in enumerate(self.files):
+            # Names are joined straight onto the media path on finalize.
+            if not _SAFE_NAME.fullmatch(f.name):
+                raise ValueError(
+                    f"file {i}: name must match [A-Za-z0-9][A-Za-z0-9._-]* "
+                    "(no spaces, separators, or leading dots)"
+                )
+            if len(f.sha256) != 64 or any(c not in "0123456789abcdef" for c in f.sha256):
+                raise ValueError(f"file {i}: sha256 must be 64 lowercase hex chars")
+        if sum(f.size_bytes for f in self.files) > MAX_TOTAL_UPLOAD_BYTES:
+            raise ValueError(
+                f"total upload size exceeds {MAX_TOTAL_UPLOAD_BYTES} bytes"
+            )
+        if any(f.size_bytes > MAX_FILE_BYTES for f in self.files):
+            raise ValueError(f"a single file exceeds {MAX_FILE_BYTES} bytes")
+        return self
 
 
 class ScoreRecordIn(BaseModel):

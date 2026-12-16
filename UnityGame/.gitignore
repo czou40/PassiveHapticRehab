@@ -72,3 +72,9 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 
+
+# Unity Performance Test Framework (com.unity.test-framework.performance)
+# writes temp run logs to Assets/Resources/ during test builds and normally
+# cleans them up, but interrupted runs leave numbered duplicates behind.
+Assets/Resources/*
+!Assets/Resources/.gitignore

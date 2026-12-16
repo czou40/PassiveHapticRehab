@@ -92,6 +92,11 @@
   .empty { color: var(--faint); padding: 18px 4px; }
   #token-section input { width: min(420px, 100%); }
   #token-section .hint { color: var(--faint); font-size: 13px; margin-top: 8px; }
+  .media-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 12px; background: var(--panel-2); }
+  .media-item h3 { font-size: 15px; margin: 0 0 4px; }
+  .media-item .meta { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  .media-item video { width: 100%; max-height: 420px; border-radius: 8px; background: #000; display: block; }
+  .media-item a.aux { display: inline-block; margin-left: 10px; color: var(--accent); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -145,6 +150,13 @@
     </table>
     <div id="empty" class="empty" hidden></div>
   </section>
+
+  <section id="media-section" class="card" hidden>
+    <h2>Recordings · video + speech</h2>
+    <div id="media-meta" style="color:var(--faint);font-size:13px;margin-bottom:4px"></div>
+    <div id="media-list"></div>
+    <div id="media-empty" class="empty" hidden></div>
+  </section>
 </main>
 
 <script>
@@ -191,11 +203,13 @@ function renderAuth() {
   const form = $("token-section");
   const controls = $("controls");
   const chartSection = $("chart-section");
+  const mediaSection = $("media-section");
   const authbar = $("authbar");
   if (!token) {
     form.hidden = false;
     controls.hidden = true;
     chartSection.hidden = true;
+    mediaSection.hidden = true;
     authbar.textContent = "";
     $("token-input").focus();
   } else {
@@ -273,6 +287,7 @@ async function loadPatients() {
     }
     lastPatientName = patients[0].name || "";
     await loadSessions();
+    loadMedia();
   } catch (err) {
     if (err.message !== "auth") showError(err.message);
   }
@@ -293,9 +308,100 @@ async function loadSessions() {
   }
 }
 
-$("patient").addEventListener("change", loadSessions);
+$("patient").addEventListener("change", () => { loadSessions(); loadMedia(); });
 $("range").addEventListener("change", loadSessions);
-$("refresh").addEventListener("click", () => { loadPatients(); });
+$("refresh").addEventListener("click", () => { loadPatients(); loadMedia(); });
+
+// ---- media (recorded videos) ------------------------------------------------
+
+// Human-friendly label for the test types the app uploads.
+const TEST_TYPE_LABELS = {
+  EyeTracking: "Eye tracking",
+  ReadingTest: "Reading test",
+};
+
+// Which metadata fields to surface, and how to format them.
+const MEDIA_META_FIELDS = [
+  ["pattern", (v) => "pattern: " + v],
+  ["plannedDurationSeconds", (v) => "planned: " + v + "s"],
+  ["durationSeconds", (v) => "duration: " + v + "s"],
+  ["pausedSeconds", (v) => "paused: " + v + "s"],
+  ["facePresentPct", (v) => "face in frame: " + v + "%"],
+];
+
+function mediaSrc(pid, sid, fileIdx) {
+  return "/v1/patients/" + encodeURIComponent(pid) + "/media/" + encodeURIComponent(sid) +
+         "/files/" + fileIdx + "?token=" + encodeURIComponent(token);
+}
+
+function renderMedia(data) {
+  const section = $("media-section");
+  section.hidden = false;
+  const list = $("media-list");
+  const empty = $("media-empty");
+  list.innerHTML = "";
+  $("media-meta").textContent = data.count
+    ? data.count + " recording" + (data.count === 1 ? "" : "s") +
+      (lastPatientName ? " · " + lastPatientName : "")
+    : "";
+  if (!data.count) {
+    empty.hidden = false;
+    empty.textContent = lastPatientName
+      ? "No recordings yet for " + lastPatientName + "."
+      : "No recordings yet.";
+    return;
+  }
+  empty.hidden = true;
+  const sessions = [...data.sessions].reverse(); // newest first
+  for (const s of sessions) {
+    const item = document.createElement("div");
+    item.className = "media-item";
+    const label = TEST_TYPE_LABELS[s.test_type] || s.test_type;
+    const when = s.metadata.startTime ? fmtDateTime(s.metadata.startTime) : fmtDateTime(s.received_at);
+    const bits = MEDIA_META_FIELDS
+      .map(([k, fmt]) => (s.metadata[k] != null ? fmt(s.metadata[k]) : null))
+      .filter(Boolean);
+    const h = document.createElement("h3");
+    h.textContent = label + " · " + when + (bits.length ? "  ·  " + bits.join("  ·  ") : "");
+    item.appendChild(h);
+    const files = [...s.files].sort((a, b) => a.file_idx - b.file_idx);
+    for (const f of files) {
+      if ((f.content_type || "").startsWith("video/")) {
+        const v = document.createElement("video");
+        v.controls = true;
+        v.preload = "metadata";
+        v.src = mediaSrc(data.patient_id, s.session_id, f.file_idx);
+        item.appendChild(v);
+      }
+      const a = document.createElement("a");
+      a.className = "aux";
+      a.href = mediaSrc(data.patient_id, s.session_id, f.file_idx);
+      a.textContent = f.content_type && f.content_type.startsWith("video/")
+        ? "⬇ download video (" + fmtBytes(f.size_bytes) + ")"
+        : "⬇ " + f.name + " (" + fmtBytes(f.size_bytes) + ")";
+      item.appendChild(a);
+    }
+    list.appendChild(item);
+  }
+}
+
+function fmtBytes(n) {
+  if (n == null) return "–";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+  return (n / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+async function loadMedia() {
+  const pid = $("patient").value;
+  if (!pid) return;
+  try {
+    const data = await api("/v1/patients/" + encodeURIComponent(pid) + "/media");
+    renderMedia(data);
+  } catch (err) {
+    if (err.message !== "auth") $("media-section").hidden = true;
+  }
+}
 
 // ---- chart ----------------------------------------------------------------
 

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="142dp"
+    android:height="129dp"
+    android:viewportWidth="142"
+    android:viewportHeight="129">
+
+    <!-- Light background -->
+    <path
+        android:fillColor="#E0F2F1"
+        android:pathData="M0,0 h142 v129 h-142 z" />
+
+    <!-- Dotted tracking path above the eye (the moving target's route) -->
+    <path
+        android:fillColor="#FF8F00"
+        android:pathData="M33.5,26.3 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path
+        android:fillColor="#FF8F00"
+        android:pathData="M54.8,26.2 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path
+        android:fillColor="#FF8F00"
+        android:pathData="M76.4,30 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <path
+        android:fillColor="#FF8F00"
+        android:pathData="M97.9,32.6 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+
+    <!-- Target dot at the end of the path -->
+    <path
+        android:fillColor="#FF8F00"
+        android:pathData="M124,26 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+
+    <!-- Eye outline (almond ring) -->
+    <path
+        android:fillColor="#006064"
+        android:fillType="evenOdd"
+        android:pathData="M14,74 C40,40 102,40 128,74 C102,108 40,108 14,74 Z
+        M30,74 C48,52 94,52 112,74 C94,96 48,96 30,74 Z" />
+
+    <!-- Iris -->
+    <path
+        android:fillColor="#00838F"
+        android:pathData="M51,74 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+
+    <!-- Pupil -->
+    <path
+        android:fillColor="#002528"
+        android:pathData="M62,74 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+
+    <!-- Specular highlight -->
+    <path
+        android:fillColor="#E0F7FA"
+        android:pathData="M72,66 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>
