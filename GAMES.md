@@ -136,15 +136,18 @@ pre-game overlay (RhythmInstructionOverlay)
   → hand-position screen  "Hold your hand up so your palm faces the screen. Press Next."
     → for each finger (index, middle, ring, pinky):
         instruction screen  "<Finger> — tap it to your thumb, then open it wide" + Start
-        round              30 s of cues, accelerating slow → fast within the round
+        round              30 s of cues; speed only rises with correct answers
         score screen       "You answered n of m cues in time (x%)" + "Jump to Round N"
       → final results (distance-vs-cue graph)
 ```
 
-Every round is 30 s (`ROUND_DURATION_MS`) and has its **own** acceleration ramp
-(`START_INTERVAL_S` → `END_INTERVAL_S` driven by that round's own progress), so
-each finger is tested over the same progression (~45 cues per finger, ≈180 in
-total). The between-round panels are plain views in the activity layout
+Every round is 30 s (`ROUND_DURATION_MS`) and its **cue speed is adaptive, not
+timed**: it always starts at `START_INTERVAL_S` and rises only as cues are
+answered correctly, so a struggling patient is never rushed (a patient who
+gets nothing right stays at the 1.2 s starting pace for the whole round) and a
+strong one is pushed (`END_INTERVAL_S` is the ceiling). The level resets at the
+start of each round, so each finger is measured from the same baseline.
+The between-round panels are plain views in the activity layout
 (`instruction_panel`, `round_result_panel`) — not Compose — so the camera
 preview stays visible in the corner throughout, as in the Unity game. The four
 rounds share one play clock (`RhythmGameView.clockOffsetMs` = `blockStartMs`),
@@ -164,9 +167,21 @@ so the results graph renders the session as a single `TOTAL_DURATION_MS`
   centreline or anywhere in the 5 % grace window just past it (`GRACE_FRAC`).
   Losing the hand **pauses** the round (icons freeze, clock stops) rather than
   scoring misses. Score = % of cues answered in time.
-- **Acceleration**: every round ramps from `START_INTERVAL_S` to `END_INTERVAL_S`
-  on its own, so each finger gets the same difficulty progression and a
-  comparable cue count.
+- **Adaptive speed**: one float `level` ∈ [0,1] (`RhythmGameView.level`) drives
+  the cue speed; `RhythmTuning.levelAfterCue` moves it on every resolved cue —
+  correct answers close a fixed fraction of the remaining headroom
+  (`LEVEL_GAIN_ON_CORRECT = 0.10`, so ~7 hits reach 0.5 and ~22 reach 0.9) and
+  misses multiply it down (`LEVEL_BACKOFF_ON_MISS = 0.85`; set to `1f` to make
+  the speed a function of the cumulative correct count only).
+  `RhythmTuning.intervalSecondsForLevel` converts the level to seconds between
+  cues by *geometric* interpolation between `START_INTERVAL_S` and
+  `END_INTERVAL_S`, i.e. the cue rate rises exponentially with the level. Those
+  four constants are the whole tuning surface; the HUD shows the live cue
+  spacing (`"86% · cue 0.64 s"`), each round's score screen reports the spacing
+  it reached, and the session log prints `reachedIntervals=` per round.
+  Reference behaviour at the shipped defaults (30 s round, per-round reset):
+  always-right ≈ 0.45 s / ~50 cues, 80 % right ≈ 0.64 s, 50 % ≈ 0.75 s,
+nothing right stays at 1.20 s / ~23 cues.
 - **Results**: `RhythmResultsView` draws two charts on one time axis — the
   measured gap with its thresholds, and the game's cue square wave versus the
   tracked hand, with a bar per prompt spanning its centreline→grace window.

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -90,8 +91,7 @@ fun RhythmInstructionOverlay(
                         CuePreview()
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Tap each finger to your thumb, then open it wide — " +
-                                "in turn, as the icons reach the line",
+                            text = stringResource(R.string.rhythm_overlay_caption),
                             color = Color.White,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,

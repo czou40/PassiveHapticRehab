@@ -2,6 +2,7 @@ package com.example.phl.activities.rhythm
 
 import com.example.phl.R
 import kotlin.math.abs
+import kotlin.math.pow
 
 /**
  * Finger Tapping **Rhythm** — model and tuning constants.
@@ -156,8 +157,9 @@ data class HandSample(
 object RhythmTuning {
 
     /**
-     * Length of one finger round. Each round has its **own** acceleration ramp
-     * (slow → fast), so every finger is tested over the same progression.
+     * Length of one finger round. The cue speed is **adaptive, not timed**: a
+     * round only gets faster as the patient answers cues correctly, so two
+     * people can play the same 30 s round at completely different speeds.
      */
     const val ROUND_DURATION_MS = 30_000L
 
@@ -179,9 +181,54 @@ object RhythmTuning {
      */
     const val ICON_SPACING_FRAC = 0.30f
 
-    /** Seconds between icons reaching the line at the start / end of the run. */
+    // --- Adaptive cue speed ----------------------------------------------
+    // The game always *starts* at START_INTERVAL_S and only speeds up as the
+    // patient gets cues right, so a struggling player is never rushed and a
+    // strong player is never bored. The four constants below are the whole
+    // tuning surface — see intervalSecondsForLevel() / levelAfterCue().
+
+    /** Seconds between cues at performance level 0 (the starting speed). */
     const val START_INTERVAL_S = 1.20f
+
+    /** Seconds between cues at performance level 1 (the fastest the game ever goes). */
     const val END_INTERVAL_S = 0.45f
+
+    /**
+     * Fraction of the remaining headroom gained by each cue answered correctly.
+     * Correct answers approach level 1 geometrically, so the first few hits
+     * speed the game up noticeably and later ones add less and less
+     * (`level ← level + (1 − level) × GAIN`) — the "backoff-adjacent" shape.
+     *
+     * 0.10 ⇒ ~22 consecutive hits to reach level 0.9, ~7 hits for 0.5.
+     */
+    const val LEVEL_GAIN_ON_CORRECT = 0.10f
+
+    /**
+     * Level multiplier applied for each missed cue (exponential backoff: a miss
+     * eases the speed back down). 1f disables backing off, which makes the
+     * speed a function of the *cumulative* correct count only.
+     *
+     * 0.85 ⇒ three misses in a row drop the level to ~61% of where it was.
+     */
+    const val LEVEL_BACKOFF_ON_MISS = 0.85f
+
+    /** Performance level 0f..1f ⇒ seconds between cues. */
+    fun intervalSecondsForLevel(level: Float): Float {
+        val f = level.coerceIn(0f, 1f)
+        // Geometric interpolation: the cue *rate* rises exponentially with the
+        // level, which feels like a natural ramp (equal ratios, not equal steps).
+        return START_INTERVAL_S * (END_INTERVAL_S / START_INTERVAL_S).pow(f)
+    }
+
+    /**
+     * The performance level after a cue is resolved, from the level before it.
+     * Correct answers nudge the level towards 1; misses back it off.
+     */
+    fun levelAfterCue(level: Float, correct: Boolean): Float = if (correct) {
+        level + (1f - level) * LEVEL_GAIN_ON_CORRECT
+    } else {
+        (level * LEVEL_BACKOFF_ON_MISS).coerceIn(0f, 1f)
+    }
 
     /**
      * Grace after the centreline, as a fraction of screen width. The cue counts

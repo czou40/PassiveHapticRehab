@@ -100,6 +100,9 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
     // Session bookkeeping
     private val allPrompts = ArrayList<Prompt>()
     private val samples = ArrayList<HandSample>()
+
+    /** Cue spacing (s) reached at the end of each round, for the session log. */
+    private val roundCueIntervals = ArrayList<Float>()
     private var pausedMs = 0L
     private var backgroundPaused = false
     private var errorToastShown = false
@@ -265,6 +268,7 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
 
         allPrompts.clear()
         samples.clear()
+        roundCueIntervals.clear()
         pausedMs = 0L
         blockIndex = 0
         handVisible = false
@@ -396,11 +400,32 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
             summary.accuracy,
         )
         val mean = summary.meanReactionMs
+        val reachedInterval = binding.rhythmGameView.cueIntervalS
+        val speedLine = String.format(
+            Locale.US,
+            "Cue spacing reached %.2f s (started at %.2f s).",
+            reachedInterval,
+            RhythmTuning.START_INTERVAL_S,
+        )
         binding.roundDetail.text = if (mean == null) {
-            "No response times recorded for this round."
+            speedLine
         } else {
-            String.format(Locale.US, "Mean response %.0f ms.", mean)
+            String.format(Locale.US, "Mean response %.0f ms.\n%s", mean, speedLine)
         }
+        roundCueIntervals.add(reachedInterval)
+        Log.i(
+            TAG,
+            String.format(
+                Locale.US,
+                "round %d (%s): correct=%d/%d level=%.2f interval=%.2fs",
+                blockIndex + 1,
+                finger.label,
+                summary.correct,
+                summary.total,
+                binding.rhythmGameView.level,
+                reachedInterval,
+            ),
+        )
         binding.roundNextButton.text = if (blockIndex < RhythmTuning.BLOCK_COUNT - 1) {
             "Jump to Round ${blockIndex + 2}"
         } else {
@@ -449,6 +474,7 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
         binding.rhythmGameView.reset()
         allPrompts.clear()
         samples.clear()
+        roundCueIntervals.clear()
         pausedMs = 0L
         blockIndex = 0
         handVisible = false
@@ -526,8 +552,14 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
             binding.accuracyText.text = ""
         } else {
             val correct = view.prompts.count { it.outcome == PromptOutcome.CORRECT }
-            binding.accuracyText.text =
-                String.format(Locale.US, "%d%%", (correct * 100.0 / resolved).roundToInt())
+            // Live accuracy plus the current cue spacing, so the adaptive
+            // speed-up is visible to whoever is running the session.
+            binding.accuracyText.text = String.format(
+                Locale.US,
+                "%d%%   ·   cue %.2f s",
+                (correct * 100.0 / resolved).roundToInt(),
+                view.cueIntervalS,
+            )
         }
     }
 
@@ -744,7 +776,7 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
             String.format(
                 Locale.US,
                 "session done: accuracy=%.0f%% cues=%d/%d onTime=%d gapRange=%.3f..%.3f " +
-                    "paused=%dms samples=%d (closed<%.2f open>%.2f)",
+                    "paused=%dms samples=%d (closed<%.2f open>%.2f) reachedIntervals=%s",
                 session.accuracy,
                 session.correctCount,
                 session.total,
@@ -755,6 +787,7 @@ class FingerTappingRhythmActivity : AppCompatActivity(), HandLandmarkerHelper.La
                 session.samples.size,
                 RhythmTuning.CLOSED_BELOW,
                 RhythmTuning.OPEN_ABOVE,
+                roundCueIntervals.joinToString(",") { String.format(Locale.US, "%.2f", it) },
             ),
         )
 
