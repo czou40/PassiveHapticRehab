@@ -81,6 +81,8 @@ The Android app is now ready to be run on the phone. Open the "AndroidApp" folde
 
 # Android App
 
+**The entry point for current work is TestListActivity.**
+
 The Android app contains both the legacy tests (finger tracking test, tactile sensation test, force sensing test, Modified Ashworth Test) and the new gamified tests which integrate the Unity project. 
 
 The legacy tests mainly use built-in Android sensors (accelerometer, gyroscope, and magnetometer) to measure the user's hand movements, but they are not very easy to conduct. The finger tracking test uses the MediaPipe hand tracking model to detect finger poses, which inspired the new gamified tests.
